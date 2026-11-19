@@ -1,0 +1,18 @@
+# Gradle build output and caches
+.gradle/
+build/
+app/build/
+gradle_home/
+tmp_home/
+
+# Local Android SDK and Gradle distribution (large, machine-specific)
+android_sdk/
+gradle-dist/
+
+# Local machine configuration
+local.properties
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
