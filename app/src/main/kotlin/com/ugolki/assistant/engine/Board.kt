@@ -4,39 +4,92 @@ package com.ugolki.assistant.engine
  * Позиция на доске 8x8.
  *
  * Конструктор без аргументов создаёт пустую доску; стандартную расстановку
- * даёт [initial]. Автозаполнение в init убрано намеренно: иначе нельзя
- * создать пустую доску для тестов и будущего редактора позиций.
+ * даёт [initial]. Массив клеток закрыт: снаружи позицию читают через [get],
+ * [snapshot] и [key], а меняют только через [set]. Так инкрементальный
+ * Zobrist-хеш не может разойтись с доской.
  */
-class Board(val squares: IntArray) {
+class Board private constructor(
+    private val squares: IntArray,
+) {
 
     constructor() : this(IntArray(TOTAL_SQUARES))
 
     constructor(other: Board) : this(other.squares.copyOf())
 
+    /** Инкрементальный хеш позиции; используется транспозиционной таблицей. */
+    private var positionKey: Long = 0L
+    private var whiteCount: Int = 0
+    private var blackCount: Int = 0
+
+    init {
+        require(squares.size == TOTAL_SQUARES) {
+            "expected $TOTAL_SQUARES squares, got ${squares.size}"
+        }
+        recompute()
+    }
+
     fun clone(): Board = Board(this)
 
-    fun clear() {
-        squares.fill(EMPTY)
-    }
+    /** Копия клеток для тестов, отображения и сохранения позиции. */
+    fun snapshot(): IntArray = squares.copyOf()
 
-    fun resetStandard() {
-        clear()
-        for (sq in WHITE_HOME) squares[sq] = WHITE_MAN
-        for (sq in BLACK_HOME) squares[sq] = BLACK_MAN
-    }
+    fun key(): Long = positionKey
 
     fun get(sq: Int): Int = squares[sq]
 
+    /**
+     * Ставит фигуру на клетку и поддерживает хеш и счётчики в актуальном
+     * состоянии. Основной путь поиска — именно этот метод.
+     */
     fun set(sq: Int, piece: Int) {
+        require(piece == EMPTY || piece == WHITE_MAN || piece == BLACK_MAN) {
+            "unknown piece $piece"
+        }
+        val old = squares[sq]
+        if (old == piece) return
+
+        when (old) {
+            WHITE_MAN -> whiteCount--
+            BLACK_MAN -> blackCount--
+        }
+        when (piece) {
+            WHITE_MAN -> whiteCount++
+            BLACK_MAN -> blackCount++
+        }
+        positionKey = positionKey xor
+            ZOBRIST[old * TOTAL_SQUARES + sq] xor
+            ZOBRIST[piece * TOTAL_SQUARES + sq]
         squares[sq] = piece
     }
 
-    fun countMan(man: Int): Int {
-        var count = 0
-        for (piece in squares) {
-            if (piece == man) count++
+    fun clear() {
+        squares.fill(EMPTY)
+        positionKey = 0L
+        whiteCount = 0
+        blackCount = 0
+    }
+
+    /** Расставляет шашки по произвольным правилам. */
+    fun reset(rules: GameRules) {
+        clear()
+        for (side in 0..1) {
+            val home = rules.home(side)
+            val men = minOf(rules.menPerSide, home.size)
+            val man = manOf(side)
+            for (i in 0 until men) squares[home[i]] = man
         }
-        return count
+        recompute()
+    }
+
+    /** Стандартная расстановка: 3x3 в двух противоположных углах. */
+    fun resetStandard() {
+        reset(GameRules.STANDARD)
+    }
+
+    fun countMan(man: Int): Int = when (man) {
+        WHITE_MAN -> whiteCount
+        BLACK_MAN -> blackCount
+        else -> 0
     }
 
     fun countMenOn(area: IntArray, man: Int): Int {
@@ -55,11 +108,40 @@ class Board(val squares: IntArray) {
 
     override fun hashCode(): Int = squares.contentHashCode()
 
+    private fun recompute() {
+        var key = 0L
+        var white = 0
+        var black = 0
+        for (sq in 0 until TOTAL_SQUARES) {
+            val piece = squares[sq]
+            if (piece == EMPTY) continue
+            key = key xor ZOBRIST[piece * TOTAL_SQUARES + sq]
+            if (piece == WHITE_MAN) white++ else black++
+        }
+        positionKey = key
+        whiteCount = white
+        blackCount = black
+    }
+
     companion object {
         /** Пустая доска 8x8. */
         fun empty(): Board = Board()
 
-        /** Стандартная расстановка: 3x3 в двух противоположных углах. */
-        fun initial(): Board = Board().apply { resetStandard() }
+        /** Начальная расстановка по правилам; по умолчанию стандартные 3x3. */
+        fun initial(rules: GameRules = GameRules.STANDARD): Board =
+            Board().apply { reset(rules) }
+
+        /**
+         * Zobrist-ключи: [piece * 64 + sq]. Для EMPTY ключ всегда 0,
+         * поэтому его можно не хранить.
+         */
+        private val ZOBRIST: LongArray = LongArray(3 * TOTAL_SQUARES).also { table ->
+            val random = java.util.Random(0x5EED_1234L)
+            for (piece in 1..2) {
+                for (sq in 0 until TOTAL_SQUARES) {
+                    table[piece * TOTAL_SQUARES + sq] = random.nextLong()
+                }
+            }
+        }
     }
 }

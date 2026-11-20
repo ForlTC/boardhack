@@ -4,8 +4,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,7 +42,7 @@ class UgolkiEngineTest {
     fun testEmptyBoardRemainsEmpty() {
         val board = Board.empty()
 
-        assertTrue(board.squares.all { it == EMPTY })
+        assertTrue(board.snapshot().all { it == EMPTY })
         assertEquals(0, board.countMan(WHITE_MAN))
         assertEquals(0, board.countMan(BLACK_MAN))
 
@@ -102,6 +104,24 @@ class UgolkiEngineTest {
     }
 
     @Test
+    fun testPackedMovesMatchLegalMoves() {
+        val jumpBoard = Board.empty()
+        for (sq in intArrayOf(0, 8, 1, 10, 17)) jumpBoard.set(sq, WHITE_MAN)
+
+        for (board in listOf(Board.initial(), jumpBoard)) {
+            val legal = MoveGenerator.generateLegalMoves(board, WHITE)
+            val buffer = IntArray(MoveGenerator.MAX_MOVES)
+            val count = PackedMoveGenerator().generate(board, WHITE, buffer)
+
+            assertEquals(legal.size, count)
+            assertEquals(
+                legal.map { encodeMove(it.from, it.to) }.toSet(),
+                (0 until count).map { buffer[it] }.toSet()
+            )
+        }
+    }
+
+    @Test
     fun testPerftInitialPosition() {
         val expected = longArrayOf(12, 144, 2784, 53824, 1135552)
 
@@ -125,6 +145,100 @@ class UgolkiEngineTest {
     }
 
     @Test
+    fun testGameRulesStandardDistances() {
+        val rules = GameRules.STANDARD
+
+        assertEquals(9, rules.menPerSide)
+        assertEquals(10, rules.targetDistance[WHITE][0])  // a1 -> f6
+        assertEquals(0, rules.targetDistance[WHITE][63])  // h8 в цели
+        assertEquals(0, rules.cornerDistance[WHITE][63])  // дальний угол
+        assertEquals(4, rules.cornerDistance[WHITE][45])  // f6 -> h8
+
+        assertEquals(10, rules.targetDistance[BLACK][63])  // h8 -> a1
+        assertEquals(0, rules.targetDistance[BLACK][0])    // a1 в цели
+        assertEquals(0, rules.cornerDistance[BLACK][0])
+        assertEquals(4, rules.cornerDistance[BLACK][18])   // c3 -> a1
+        assertEquals(4, rules.maxCornerDistance)
+    }
+
+    @Test
+    fun testCustomRulesInitialBoardAndStatus() {
+        val rules = GameRules.fromHomes(
+            whiteHome = intArrayOf(0, 1, 8, 9),
+            blackHome = intArrayOf(54, 55, 62, 63),
+        )
+        val board = rules.initialBoard()
+
+        assertEquals(4, board.countMan(WHITE_MAN))
+        assertEquals(4, board.countMan(BLACK_MAN))
+        for (sq in rules.home(WHITE)) assertEquals(WHITE_MAN, board.get(sq))
+        for (sq in rules.home(BLACK)) assertEquals(BLACK_MAN, board.get(sq))
+        assertEquals(ONGOING, GameStatus.checkStatus(board, WHITE, 0, rules))
+
+        // Все белые шашки в чужом доме: белые закончили, у чёрных шашек нет.
+        val finished = Board.empty()
+        for (sq in rules.target(WHITE)) finished.set(sq, WHITE_MAN)
+        assertEquals(WHITE_WINS, GameStatus.checkStatus(finished, WHITE, 0, rules))
+    }
+
+    @Test
+    fun testCustomRulesEvaluationIsSymmetric() {
+        val rules = GameRules.fromHomes(
+            whiteHome = intArrayOf(0, 1, 8, 9),
+            blackHome = intArrayOf(54, 55, 62, 63),
+        )
+        val evaluator = Evaluator(rules = rules)
+        val board = rules.initialBoard()
+
+        assertEquals(5, evaluator.evaluate(board, WHITE))
+        assertEquals(5, evaluator.evaluate(board, BLACK))
+    }
+
+    @Test
+    fun testGameRulesRejectsOverlappingHomes() {
+        assertThrows(IllegalArgumentException::class.java) {
+            GameRules.fromHomes(intArrayOf(0, 1), intArrayOf(1, 2))
+        }
+    }
+
+    @Test
+    fun testBoardKeyTracksPositionAndSnapshotIsDetached() {
+        val board = Board.initial()
+        val key = board.key()
+        val snapshot = board.snapshot()
+
+        board.set(27, WHITE_MAN)
+
+        assertNotEquals(key, board.key())
+        assertEquals(EMPTY, snapshot[27])
+        assertEquals(WHITE_MAN, board.get(27))
+
+        val copy = Board(board)
+        assertEquals(board.key(), copy.key())
+        assertEquals(board, copy)
+    }
+
+    @Test
+    fun testTranspositionTableStoresAndVerifiesPosition() {
+        val table = TranspositionTable(bits = 8)
+        val key = table.keyOf(Board.initial().key(), WHITE, 0)
+        val base = table.base(key)
+        val move = encodeMove(1, 10)
+
+        assertFalse(table.matches(base, key))
+        table.store(base, key, depth = 5, flag = TT_EXACT, score = 123, move = move)
+
+        assertTrue(table.matches(base, key))
+        assertEquals(5, table.depth(base))
+        assertEquals(TT_EXACT, table.flag(base))
+        assertEquals(123, table.score(base))
+        assertEquals(move, table.move(base))
+
+        val other = table.keyOf(Board.initial().key(), BLACK, 0)
+        assertFalse(table.matches(table.base(other), other))
+    }
+
+    @Test
     fun testRule40PliesHomeCheck() {
         val board = Board.initial()
 
@@ -145,16 +259,20 @@ class UgolkiEngineTest {
         val board = Board.empty()
         for (sq in BLACK_HOME) board.set(sq, WHITE_MAN)
 
-        val result = runBlocking { UgolkiEngine().search(board, WHITE, plyCount = 0, maxDepth = 3) }
+        val result = runBlocking {
+            UgolkiEngine().search(
+                board, WHITE, plyCount = 0, maxDepth = 3, timeBudgetMs = 0,
+            )
+        }
 
         assertNull(result.move)
     }
 
     @Test
     fun testEngineMatchesReferenceScores() = runBlocking {
-        val engine = UgolkiEngine()
-
-        val depth4 = engine.search(Board.initial(), WHITE, plyCount = 0, maxDepth = 4)
+        val depth4 = UgolkiEngine().search(
+            Board.initial(), WHITE, plyCount = 0, maxDepth = 4, timeBudgetMs = 0,
+        )
         assertNotNull(depth4.move)
         assertEquals(5, depth4.score)
         assertEquals(4, depth4.depth)
@@ -163,7 +281,9 @@ class UgolkiEngineTest {
                 setOf("b2-d2", "b2-b4", "c2-c4", "b3-d3")
         )
 
-        val depth5 = engine.search(Board.initial(), WHITE, plyCount = 0, maxDepth = 5)
+        val depth5 = UgolkiEngine().search(
+            Board.initial(), WHITE, plyCount = 0, maxDepth = 5, timeBudgetMs = 0,
+        )
         assertNotNull(depth5.move)
         assertEquals(395, depth5.score)
         assertEquals(5, depth5.depth)
@@ -171,13 +291,44 @@ class UgolkiEngineTest {
     }
 
     @Test
+    fun testFixedDepthSearchDoesNotInheritDeeperTtEntries() = runBlocking {
+        val engine = UgolkiEngine()
+
+        val depth6 = engine.search(
+            Board.initial(), WHITE, plyCount = 0, maxDepth = 6, timeBudgetMs = 0,
+        )
+        val depth5 = engine.search(
+            Board.initial(), WHITE, plyCount = 0, maxDepth = 5, timeBudgetMs = 0,
+        )
+
+        assertEquals(6, depth6.depth)
+        assertEquals(5, depth6.score)
+        assertEquals(5, depth5.depth)
+        assertEquals(395, depth5.score)
+    }
+
+    @Test
+    fun testTimeBudgetCompletesAtLeastOneIteration() = runBlocking {
+        val result = UgolkiEngine().search(
+            Board.initial(), WHITE, plyCount = 0, timeBudgetMs = 100,
+        )
+
+        assertNotNull(result.move)
+        assertTrue(result.depth >= 1)
+        assertTrue(result.nodes > 0)
+        assertTrue(result.elapsedMs < 5_000)
+    }
+
+    @Test
     fun testEngineDoesNotMutateInputBoard() = runBlocking {
         val board = Board.initial()
-        val before = board.squares.copyOf()
+        val before = board.snapshot()
 
-        UgolkiEngine().findBestMove(board, WHITE, plyCount = 0, maxDepth = 3)
+        UgolkiEngine().findBestMove(
+            board, WHITE, plyCount = 0, maxDepth = 3, timeBudgetMs = 0,
+        )
 
-        assertArrayEquals(before, board.squares)
+        assertArrayEquals(before, board.snapshot())
     }
 
     private fun perft(board: Board, side: Int, depth: Int): Long {

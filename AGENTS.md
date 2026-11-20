@@ -8,9 +8,11 @@ The app is built from the command line; there is no Android Studio setup.
 
 ## Commands
 
-- `./gradlew test` — all JVM unit tests (fast; engine only).
+- `./gradlew test` — all JVM unit tests (fast; engine only), debug and release variants.
 - `./gradlew testDebugUnitTest --tests 'com.ugolki.assistant.engine.UgolkiEngineTest.testInitialMovesCount'` — a single test.
 - `./gradlew assembleDebug` — APK at `app/build/outputs/apk/debug/app-debug.apk`.
+- `./gradlew connectedDebugAndroidTest` — installs the app and test APK on the connected phone, runs `EngineBenchmarkTest`.
+- `./android_sdk/platform-tools/adb logcat -d -s UgolkiBench:I` — benchmark lines from the instrumented test.
 - `./android_sdk/platform-tools/adb install -r app/build/outputs/apk/debug/app-debug.apk`
 - `./android_sdk/platform-tools/adb devices -l` — the target is a Poco M3 Pro 5G (`M2103K19PG`), MIUI 14 on Android 12/13.
 - `./android_sdk/platform-tools/adb logcat` — no Android Studio log window is available.
@@ -21,6 +23,7 @@ Toolchain quirks:
 - The Android SDK is vendored at `android_sdk/`; `local.properties` points there and is machine-specific.
 - Kotlin 1.9.23, AGP 8.3.2, Compose compiler 1.5.11 are pinned; JVM target is 17 and Gradle runs on JDK 21. Bump Kotlin and the Compose compiler together.
 - Git is initialized on `main`; `.gitignore` excludes `build/`, `.gradle/`, `android_sdk/`, `gradle-dist/`, `gradle_home/`, `tmp_home/`, and `local.properties`.
+- MIUI blocks ADB installs while the phone is locked (`INSTALL_FAILED_USER_RESTRICTED`, even though the real cause is the keyguard); the phone must also be unlocked when the MIUI install confirmation appears. Keep "Install via USB" / "USB debugging (Security settings)" enabled before `connectedDebugAndroidTest`. UTP may leave both APKs uninstalled after the run; reinstall the app with `adb install -r -t app/build/outputs/apk/debug/app-debug.apk`. If UTP still refuses the test APK, install both APKs manually with `adb install -r -t` and run `adb shell am instrument -w -r com.ugolki.assistant.test/androidx.test.runner.AndroidJUnitRunner`.
 
 ## Engine (pure JVM code)
 
@@ -28,7 +31,13 @@ Toolchain quirks:
 
 Board indexing: `sq = row * 8 + col`, `0 = a1` (bottom-left), `63 = h8`; `row = sq / 8`, `col = sq % 8`. White's home is a1-c3, Black's is f6-h8. In user-facing coordinates the agreed rule is: row 1 is nearest the user, column 1 is the user's left; the user's home is rows 1-3 / columns 1-3 and the opponent's is 6-8 / 6-8. Keep engine coordinates canonical; seat/orientation transforms belong at the UI/voice boundary.
 
-Create positions with `Board.empty()` or `Board.initial()`; `Board()` is empty now, and passing an `IntArray(64)` no longer auto-fills the standard setup. `Move.path` is the full chain including the origin: `[from, to]` for a step and `[from, ..., to]` for a jump chain.
+Create positions with `Board.empty()` or `Board.initial()`; `Board()` is empty. `Board` keeps its cells private: read with `get`/`snapshot`, mutate with `set` (which also updates the incremental Zobrist key and man counts), and use `key()` for transpositions. `Move.path` is the full chain including the origin: `[from, to]` for a step and `[from, ..., to]` for a jump chain.
+
+Zones are config-driven through `GameRules`: `GameRules.STANDARD` is the 3x3 start, `GameRules.fromHomes(whiteHome, blackHome, menPerSide)` builds anything else, and `rules.initialBoard()` places the men. `Evaluator` and `GameStatus.checkStatus` take the rules object (the evaluator owns its rules; `UgolkiEngine` exposes them as `rules`). Do not reintroduce global target/corner tables.
+
+Search (`UgolkiEngine`) is negamax + PVS + iterative deepening, with a transposition table, killers/history, cost-gain ordering, and `timeBudgetMs`. The production default is `DEFAULT_TIME_BUDGET_MS = 1500`; pass `timeBudgetMs = 0` for a deterministic fixed-depth search (tests do this). Fixed-depth mode clears the TT first so a deeper earlier search cannot leak its scores into a gold comparison; time-budgeted searches keep the table warm. `SearchResult` carries `nodes`, `elapsedMs`, and `ttHits`. Cancellation and the deadline are checked every 2048 nodes inside the tree, not only between iterations. `PackedMoveGenerator` is the allocation-free move path used by search; `MoveGenerator.generateLegalMoves` is for tests/UI and keeps full paths.
+
+Poco M3 Pro 5G baseline (Android 13, MIUI 14): perft depth 4 is 53,824 nodes in ~170 ms; fixed depth 4 and 5 take ~1,000 and ~6,700 nodes (70-210 ms) and reproduce scores 5 / 395; a 1500 ms budget reaches depth 8-9 with ~1.2M nodes (sometimes depth 9, sometimes only 8), and 3000 ms reaches depth 9 with ~2M nodes. Treat these as ballpark numbers: MIUI background load moves the depth reached at a fixed budget.
 
 Authoritative reference: `antonmedv/damka`, specifically **`src/corners/`** (mailbox board, movegen, eval, search, TT, status). Do not port `src/engine/` — that is Russian checkers, a different game. Clone to `/tmp/opencode/damka` when needed; the corners sources run under Node 22 with `--experimental-strip-types` without `npm install`.
 
@@ -45,11 +54,11 @@ Perft from the initial position (movegen only, no terminal cutoff): **12, 144, 2
 
 ## Known gaps (next stages)
 
-- The engine still assumes fixed 3x3 homes (`WHITE_HOME` / `BLACK_HOME`, `resetStandard`, target-distance tables). Make zones and counts config-driven before adding 3x4, 4x4, triangle, or the position editor.
-- `UgolkiEngine` already searches on a private copy of the board, but still has no time budget, deep cancellation, TT, PVS, killers, or history. These belong to the next engine stage.
-- Cancellation is checked only between iterative-deepening iterations, not inside a deep negamax subtree.
-- `Board.resetStandard()` remains a fixed 3x3 setup; there is no zone model yet.
-- No voice/parser/FGS code exists yet. The manifest declares permissions but no service.
+- The engine is single-threaded and the `TranspositionTable` is not synchronized; do not share one `UgolkiEngine` between concurrent searches.
+- There is no aspiration window, no quiescence search (the game has no captures), and no opening book/endgame tables; depth comes only from the time budget.
+- `PackedMoveGenerator` and `MoveGenerator` intentionally duplicate the walk logic. A test compares them; keep both or replace the list path with a conversion.
+- No voice/parser/FGS/UI code exists yet. The manifest declares permissions but no service; `MainActivity` is a placeholder.
+- `GameRules` accepts arbitrary disjoint home zones, but the product MVP still exposes only the standard 3x3 setup; presets and the position editor are deferred.
 
 ## Product and voice constraints (agreed, not visible in code)
 
@@ -65,7 +74,7 @@ Perft from the initial position (movegen only, no terminal cutoff): **12, 144, 2
 ## Repo state
 
 - `MainActivity` is still a placeholder; there are no Compose screens yet.
-- Engine JVM tests cover the opening move list, four-direction steps, jump chains, perft, evaluator gold scores, status rules, search scores, and board immutability; keep them green.
-- `testInstrumentationRunner` is set, but there are no `androidTest` dependencies.
+- Engine JVM tests (22) cover the opening move list, four-direction steps, jump chains, packed/list move parity, perft, evaluator gold scores, status rules, custom `GameRules` zones, Zobrist/`snapshot`, TT storage, fixed-depth TT isolation, search gold scores, time budget, and board immutability; keep them green.
+- `EngineBenchmarkTest` is the only instrumented test; it logs budgets, fixed depths, and perft under tag `UgolkiBench`.
 - `app/proguard-rules.pro` exists but is effectively empty; release minification is disabled.
 - `material-icons-extended` accounts for much of the ~26 MB debug APK.

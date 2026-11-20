@@ -59,30 +59,10 @@ val BLACK_HOME: IntArray = intArrayOf(
     61, 62, 63
 )
 
-// Манхэттенские расстояния до целевых зон
-val TARGET_DISTANCE: IntArray = buildTargetDistance()
-val CORNER_DISTANCE: IntArray = buildCornerDistance()
-
-private fun buildTargetDistance(): IntArray {
-    val table = IntArray(TOTAL_SQUARES)
-    for (sq in 0 until TOTAL_SQUARES) {
-        val col = sq % BOARD_SIZE
-        val row = sq / BOARD_SIZE
-        // Target for White is Black home (cols 5..7, rows 5..7)
-        val dCol = if (col < 5) 5 - col else 0
-        val dRow = if (row < 5) 5 - row else 0
-        table[sq] = dCol + dRow
-    }
-    return table
-}
-
-private fun buildCornerDistance(): IntArray {
-    val table = IntArray(TOTAL_SQUARES)
-    for (sq in 0 until TOTAL_SQUARES) {
-        val col = sq % BOARD_SIZE
-        val row = sq / BOARD_SIZE
-        // Far corner for White is h8 (col 7, row 7)
-        table[sq] = (7 - col) + (7 - row)
-    }
-    return table
+fun manhattan(a: Int, b: Int): Int {
+    val aCol = a % BOARD_SIZE
+    val aRow = a / BOARD_SIZE
+    val bCol = b % BOARD_SIZE
+    val bRow = b / BOARD_SIZE
+    return kotlin.math.abs(aCol - bCol) + kotlin.math.abs(aRow - bRow)
 }

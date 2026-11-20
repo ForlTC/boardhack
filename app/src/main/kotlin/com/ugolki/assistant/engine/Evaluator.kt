@@ -6,28 +6,36 @@ package com.ugolki.assistant.engine
  * Стоимость шашки — сколько ей осталось идти до цели плюс глубина внутри
  * цели. Дополнительно учитывается «отстающая» шашка и темп.
  * Меньшая суммарная стоимость означает более выгодную позицию.
+ *
+ * Таблицы стоимостей строятся из [GameRules], поэтому оценка работает с
+ * любыми домами и целями, а не только со стандартными 3x3.
  */
 class Evaluator(
     private val stepWeight: Int = 100,
     private val insideWeight: Int = 20,
     private val stragglerPercent: Int = 50,
-    private val tempoBonus: Int = 5
+    private val tempoBonus: Int = 5,
+    val rules: GameRules = GameRules.STANDARD,
 ) {
-    private val deepestInsideCost: Int = insideWeight * 2 * (HOME_SIZE - 1)
+    private val deepestInsideCost: Int = insideWeight * rules.maxCornerDistance
 
-    // Таблица стоимости клетки для белых; для чёрных — через поворот доски.
-    private val whiteCost = IntArray(TOTAL_SQUARES) { sq ->
-        val targetDistance = TARGET_DISTANCE[sq]
-        if (targetDistance > 0) {
-            targetDistance * stepWeight + deepestInsideCost
-        } else {
-            CORNER_DISTANCE[sq] * insideWeight
+    /** `cost[side][sq]`: сколько шашке стороны стоит стоять на клетке. */
+    private val cost: Array<IntArray> = Array(2) { side ->
+        IntArray(TOTAL_SQUARES) { sq ->
+            val outside = rules.targetDistance[side][sq]
+            if (outside == 0) {
+                insideWeight * rules.cornerDistance[side][sq]
+            } else {
+                outside * stepWeight + deepestInsideCost
+            }
         }
     }
 
-    private val blackCost = IntArray(TOTAL_SQUARES) { sq ->
-        whiteCost[turned(sq)]
-    }
+    fun costOf(side: Int, sq: Int): Int = cost[side][sq]
+
+    /** Сколько стоимости шашка сбрасывает ходом from -> to. */
+    fun moveGain(side: Int, from: Int, to: Int): Int =
+        cost[side][from] - cost[side][to]
 
     /**
      * Оценка позиции с точки зрения sideToMove (negamax).
@@ -41,14 +49,14 @@ class Evaluator(
         for (sq in 0 until TOTAL_SQUARES) {
             when (board.get(sq)) {
                 WHITE_MAN -> {
-                    val cost = whiteCost[sq]
-                    whiteTotalCost += cost
-                    if (cost > whiteMaxCost) whiteMaxCost = cost
+                    val value = cost[WHITE][sq]
+                    whiteTotalCost += value
+                    if (value > whiteMaxCost) whiteMaxCost = value
                 }
                 BLACK_MAN -> {
-                    val cost = blackCost[sq]
-                    blackTotalCost += cost
-                    if (cost > blackMaxCost) blackMaxCost = cost
+                    val value = cost[BLACK][sq]
+                    blackTotalCost += value
+                    if (value > blackMaxCost) blackMaxCost = value
                 }
             }
         }

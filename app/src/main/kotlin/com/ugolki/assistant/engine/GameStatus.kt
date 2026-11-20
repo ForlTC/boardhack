@@ -10,14 +10,24 @@ const val LIMIT_PLIES = 160 // 80 ходов каждого игрока
 
 object GameStatus {
 
-    fun checkStatus(board: Board, sideToMove: Int, plyCount: Int): Int {
+    /**
+     * Статус позиции перед ходом [sideToMove] после [plyCount] полуходов.
+     * Дома и цели берутся из [rules], поэтому правило работает и с
+     * нестандартными зонами.
+     */
+    fun checkStatus(
+        board: Board,
+        sideToMove: Int,
+        plyCount: Int,
+        rules: GameRules = GameRules.STANDARD,
+    ): Int {
         val whiteCount = board.countMan(WHITE_MAN)
         val blackCount = board.countMan(BLACK_MAN)
-        val whiteInGoal = board.countMenOn(BLACK_HOME, WHITE_MAN)
-        val blackInGoal = board.countMenOn(WHITE_HOME, BLACK_MAN)
+        val whiteInGoal = board.countMenOn(rules.target(WHITE), WHITE_MAN)
+        val blackInGoal = board.countMenOn(rules.target(BLACK), BLACK_MAN)
 
         // Считаем от фактического количества шашек, а не от константы 9:
-        // это понадобится для нестандартных расстановок.
+        // это нужно для нестандартных расстановок и ручных позиций.
         val whiteFinished = whiteCount > 0 && whiteInGoal == whiteCount
         val blackFinished = blackCount > 0 && blackInGoal == blackCount
 
@@ -28,8 +38,8 @@ object GameStatus {
 
         // Правило 40 ходов (80 полуходов): кто не вывел шашки из дома или вернулся — проигрывает.
         if (plyCount >= HOME_PLIES) {
-            val whiteStillAtHome = board.countMenOn(WHITE_HOME, WHITE_MAN) > 0
-            val blackStillAtHome = board.countMenOn(BLACK_HOME, BLACK_MAN) > 0
+            val whiteStillAtHome = board.countMenOn(rules.home(WHITE), WHITE_MAN) > 0
+            val blackStillAtHome = board.countMenOn(rules.home(BLACK), BLACK_MAN) > 0
 
             if (whiteStillAtHome && blackStillAtHome) return DRAW
             if (whiteStillAtHome) return BLACK_WINS

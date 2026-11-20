@@ -27,7 +27,81 @@ data class Move(val from: Int, val to: Int, val path: List<Int> = emptyList()) {
     }
 }
 
+/** Ход в компактном виде: младшие 6 бит — from, следующие 6 — to. */
+fun encodeMove(from: Int, to: Int): Int = from or (to shl 6)
+
+fun decodeFrom(move: Int): Int = move and 63
+
+fun decodeTo(move: Int): Int = (move ushr 6) and 63
+
+/**
+ * Генератор упакованных ходов для поиска.
+ *
+ * В отличие от [MoveGenerator.generateLegalMoves] не строит путь и не
+ * создаёт объекты. Экземпляр хранит рабочие массивы и не потокобезопасен:
+ * у каждого поиска он свой.
+ */
+class PackedMoveGenerator {
+    private val seen = IntArray(TOTAL_SQUARES)
+    private val queue = IntArray(TOTAL_SQUARES)
+    private var stamp = 0
+
+    fun generate(board: Board, side: Int, out: IntArray): Int {
+        val myMan = manOf(side)
+        var count = 0
+
+        for (from in 0 until TOTAL_SQUARES) {
+            if (board.get(from) != myMan) continue
+
+            for (dir in 0..3) {
+                val to = NEIGHBOR[from * 4 + dir]
+                if (to >= 0 && board.get(to) == EMPTY) {
+                    if (count >= out.size) overflow()
+                    out[count++] = encodeMove(from, to)
+                }
+            }
+
+            if (stamp == Int.MAX_VALUE) {
+                seen.fill(0)
+                stamp = 0
+            }
+            stamp++
+            seen[from] = stamp
+            queue[0] = from
+            var head = 0
+            var tail = 1
+
+            val man = board.get(from)
+            board.set(from, EMPTY)
+            while (head < tail) {
+                val sq = queue[head++]
+                for (dir in 0..3) {
+                    val over = NEIGHBOR[sq * 4 + dir]
+                    if (over < 0 || board.get(over) == EMPTY) continue
+
+                    val land = NEIGHBOR[over * 4 + dir]
+                    if (land < 0 || board.get(land) != EMPTY || seen[land] == stamp) continue
+
+                    seen[land] = stamp
+                    queue[tail++] = land
+                    if (count >= out.size) overflow()
+                    out[count++] = encodeMove(from, land)
+                }
+            }
+            board.set(from, man)
+        }
+
+        return count
+    }
+
+    private fun overflow(): Nothing =
+        throw IllegalStateException("move buffer overflow: more than ${MoveGenerator.MAX_MOVES} moves")
+}
+
 object MoveGenerator {
+
+    /** Верхняя граница числа ходов; совпадает с эталоном. */
+    const val MAX_MOVES = 1024
 
     /**
      * Все легальные ходы стороны.
