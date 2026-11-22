@@ -35,6 +35,7 @@ class GameViewModelTest {
             board: Board,
             sideToMove: Int,
             plyCount: Int,
+            timeBudgetMs: Long,
         ): SearchResult {
             calls++
             val move = MoveGenerator.generateLegalMoves(board, sideToMove).firstOrNull()
@@ -48,6 +49,7 @@ class GameViewModelTest {
             board: Board,
             sideToMove: Int,
             plyCount: Int,
+            timeBudgetMs: Long,
         ): SearchResult = SearchResult(move = null, score = 0, depth = 0)
     }
 

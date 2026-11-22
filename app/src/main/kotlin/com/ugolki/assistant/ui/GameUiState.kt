@@ -6,6 +6,7 @@ import com.ugolki.assistant.engine.ONGOING
 import com.ugolki.assistant.engine.TOTAL_SQUARES
 import com.ugolki.assistant.engine.WHITE
 import com.ugolki.assistant.game.Seat
+import com.ugolki.assistant.voice.BlindInputState
 
 data class GameUiState(
     val cells: List<Int> = List(TOTAL_SQUARES) { EMPTY },
@@ -23,8 +24,22 @@ data class GameUiState(
     val input: String = "",
     val message: String? = null,
     val canUndo: Boolean = false,
+    /** Активен ли режим слепого ввода (две половины экрана для тапов). */
+    val isBlindMode: Boolean = false,
+    /** Состояние автомата слепого ввода. */
+    val blindState: BlindInputState = BlindInputState(),
+    /** Показывать только доску (без ввода и кнопок) после хода движка, ~3 сек. */
+    val showBoardOnly: Boolean = false,
+    /** Озвучивать ходы движка в наушники (только если гарнитура подключена). */
+    val ttsEnabled: Boolean = true,
+    /** Есть ли подключённая гарнитура. */
+    val headsetConnected: Boolean = false,
+    /** Непрерывный голосовой ввод включён: микрофон слушает сам, без кнопки. */
+    val voiceEnabled: Boolean = true,
+    /** Распознаватель сейчас слушает микрофон. */
+    val isListening: Boolean = false,
 ) {
     val isUserTurn: Boolean get() = sideToMove == seat.engineSide
     val isGameOver: Boolean get() = status != ONGOING
-    val canEnterInput: Boolean get() = !isGameOver && !isThinking && !isUserTurn
+    val canEnterInput: Boolean get() = !isGameOver && !isThinking && !isUserTurn && !isBlindMode
 }

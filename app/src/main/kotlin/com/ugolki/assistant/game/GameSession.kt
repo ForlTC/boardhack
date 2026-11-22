@@ -62,6 +62,9 @@ class GameSession(
 
     fun boardCopy(): Board = Board(board)
 
+    /** Клетки стартовой позиции (0..63) — сохраняются вместе с партией. */
+    fun startBoardCells(): IntArray = startBoard.snapshot()
+
     fun legalMoves(): List<Move> = MoveGenerator.generateLegalMoves(board, sideToMove)
 
     fun status(): Int = statusWith(legalMoves())

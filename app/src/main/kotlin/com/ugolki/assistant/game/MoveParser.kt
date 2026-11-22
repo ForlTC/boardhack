@@ -10,6 +10,9 @@ package com.ugolki.assistant.game
  * Числа можно писать словами: `шесть один шесть два`,
  * `шестьдесят один шестьдесят два`. Парсер не проверяет легальность хода —
  * это делает [GameSession], потому что для проверки нужна позиция.
+ *
+ * Для речи есть отдельный вход [parseSpoken]: он вытаскивает квадраты
+ * «откуда» и «куда» из фразы с лишними словами (`ход бэ два на бэ четыре`).
  */
 sealed interface ParseResult {
     data class Success(val fromUser: Int, val toUser: Int) : ParseResult
@@ -138,6 +141,112 @@ object MoveParser {
         val fromUser = (values[0] - 1) * 8 + (values[1] - 1)
         val toUser = (values[2] - 1) * 8 + (values[3] - 1)
         return ParseResult.Success(fromUser, toUser)
+    }
+
+    /**
+     * Названия столбцов, как их произносит TTS и как их могут повторить:
+     * английские имена латинских букв русскими буквами плюс обычные
+     * русские имена кириллических близнецов. Число — индекс столбца (a=0).
+     */
+    private val FILE_WORDS = mapOf(
+        "эй" to 0, "а" to 0,
+        "би" to 1, "бэ" to 1, "бе" to 1, "б" to 1,
+        "си" to 2, "сэ" to 2, "цэ" to 2, "вэ" to 2,
+        "ди" to 3, "дэ" to 3, "де" to 3, "гэ" to 3,
+        "и" to 4, "е" to 4, "д" to 4,
+        "эф" to 5, "еф" to 5,
+        "джи" to 6, "же" to 6, "жэ" to 6,
+        "аш" to 7, "ха" to 7, "зэ" to 7,
+    )
+
+    /**
+     * Разбор произнесённой фразы: слушает всю речь и реагирует, только
+     * когда во фразе есть квадрат «откуда» и квадрат «куда» подряд.
+     * Квадрат — это буква и цифра (`б2`, `бэ два`, `би 2`) или две цифры
+     * внутри числовой формы (`6 1`, `61`, `шестьдесят один`). Остальные
+     * слова (обращения, паразиты, союзы) игнорируются. Если квадратов
+     * больше двух, берутся первые два.
+     */
+    fun parseSpoken(input: String): ParseResult {
+        val normalized = normalize(input)
+        if (normalized.isBlank()) return ParseResult.Failure(ParseError.EMPTY)
+
+        val tokens = normalized.split(' ').filter { it.isNotEmpty() }
+        val squares = mutableListOf<Int>()
+        val digitBuffer = StringBuilder()
+        var index = 0
+        while (index < tokens.size) {
+            val token = tokens[index]
+
+            val algebraic = ALGEBRAIC.matchEntire(token)
+            if (algebraic != null) {
+                squares += rankFileSquare(algebraic.groupValues[2][0] - '1', fileIndex(algebraic.groupValues[1][0]))
+                index++
+                continue
+            }
+
+            val file = FILE_WORDS[token]
+            if (file != null && index + 1 < tokens.size) {
+                val rank = rankFromToken(tokens[index + 1])
+                if (rank != null) {
+                    squares += rankFileSquare(rank, file)
+                    index += 2
+                    continue
+                }
+            }
+
+            // Числовая форма: копим цифры, на каждых четырёх — два квадрата.
+            val number = wordToNumber(token)
+            if (number != null) {
+                if (number in 20..90 && number % 10 == 0 && index + 1 < tokens.size) {
+                    val unit = wordToNumber(tokens[index + 1])
+                    if (unit != null && unit in 1..9) {
+                        digitBuffer.append(number + unit)
+                        index += 2
+                        flushDigitBuffer(digitBuffer, squares)
+                        continue
+                    }
+                }
+                digitBuffer.append(number)
+                index++
+                flushDigitBuffer(digitBuffer, squares)
+                continue
+            }
+            if (token.all { it in '0'..'9' }) {
+                digitBuffer.append(token)
+                index++
+                flushDigitBuffer(digitBuffer, squares)
+                continue
+            }
+
+            index++
+        }
+
+        flushDigitBuffer(digitBuffer, squares)
+
+        if (squares.size < 2) return ParseResult.Failure(ParseError.UNKNOWN_TOKEN)
+        return ParseResult.Success(squares[0], squares[1])
+    }
+
+    private fun rankFromToken(token: String): Int? {
+        if (token.length == 1 && token[0] in '1'..'8') return token[0] - '1'
+        val number = wordToNumber(token) ?: return null
+        return if (number in 1..8) number - 1 else null
+    }
+
+    private fun rankFileSquare(rank: Int, file: Int): Int = rank * 8 + file
+
+    /**
+     * Первые четыре накопленные цифры превращаются в два квадрата числовой
+     * формы и буфер очищается от них. Цифры вне 1..8 — шум, они выбрасываются.
+     */
+    private fun flushDigitBuffer(digitBuffer: StringBuilder, squares: MutableList<Int>) {
+        if (digitBuffer.length < 4) return
+        val values = digitBuffer.take(4).map { it - '0' }
+        digitBuffer.delete(0, 4)
+        if (values.any { it !in 1..8 }) return
+        squares += (values[0] - 1) * 8 + (values[1] - 1)
+        squares += (values[2] - 1) * 8 + (values[3] - 1)
     }
 
     private fun normalize(input: String): String {

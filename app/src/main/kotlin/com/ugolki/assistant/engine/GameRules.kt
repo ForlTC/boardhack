@@ -21,6 +21,11 @@ class GameRules private constructor(
     val cornerDistance: Array<IntArray>,
     /** Максимальная глубина внутри цели; используется оценкой. */
     val maxCornerDistance: Int,
+    /**
+     * Идентификатор расстановки для сохранения и восстановления партии
+     * ("standard", "3x4", "4x4", "triangle", "custom" для произвольных зон).
+     */
+    val id: String,
 ) {
 
     init {
@@ -44,7 +49,7 @@ class GameRules private constructor(
 
     companion object {
         /** Стандартные уголки: белые a1-c3, чёрные f6-h8, по 9 шашек. */
-        val STANDARD: GameRules = fromHomes(WHITE_HOME, BLACK_HOME)
+        val STANDARD: GameRules = fromHomes(WHITE_HOME, BLACK_HOME, id = "standard")
 
         /**
          * Правила из двух домов. Цель каждой стороны — дом противника;
@@ -54,6 +59,7 @@ class GameRules private constructor(
             whiteHome: IntArray,
             blackHome: IntArray,
             menPerSide: Int = minOf(whiteHome.size, blackHome.size),
+            id: String = "custom",
         ): GameRules {
             val homes = arrayOf(whiteHome.copyOf(), blackHome.copyOf())
             val targets = arrayOf(homes[BLACK].copyOf(), homes[WHITE].copyOf())
@@ -98,6 +104,7 @@ class GameRules private constructor(
                 targetDistance = targetDistance,
                 cornerDistance = cornerDistance,
                 maxCornerDistance = maxCornerDistance,
+                id = id,
             )
         }
     }

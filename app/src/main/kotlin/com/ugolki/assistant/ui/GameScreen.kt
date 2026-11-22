@@ -1,6 +1,10 @@
 package com.ugolki.assistant.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +30,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,13 +46,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ugolki.assistant.engine.BLACK
 import com.ugolki.assistant.engine.BLACK_WINS
 import com.ugolki.assistant.engine.DRAW
+import com.ugolki.assistant.engine.Move
 import com.ugolki.assistant.engine.WHITE
 import com.ugolki.assistant.engine.WHITE_WINS
 import com.ugolki.assistant.game.Seat
 import com.ugolki.assistant.game.toUserNotation
+import com.ugolki.assistant.voice.BlindInputState
+import com.ugolki.assistant.voice.BlindPhase
 
 @Composable
 fun GameScreen(
@@ -56,6 +66,16 @@ fun GameScreen(
     onSubmitInput: () -> Unit,
     onUndo: () -> Unit,
     onNewGame: (Seat) -> Unit,
+    onBlindTap: (Boolean) -> Unit,
+    onBlindCommit: () -> Unit,
+    onBlindReset: () -> Unit,
+    onBlindClearHalf: (Boolean) -> Unit,
+    onToggleBlindMode: () -> Unit,
+    onToggleVoice: () -> Unit,
+    onToggleTts: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenEditor: () -> Unit,
+    hasVoiceRecognizer: Boolean = false,
 ) {
     var showNewGame by remember { mutableStateOf(false) }
 
@@ -69,41 +89,98 @@ fun GameScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Header(state)
-        Spacer(Modifier.height(8.dp))
-        StatusCard(state)
-        Spacer(Modifier.height(12.dp))
 
-        BoardView(
-            cells = state.cells,
-            seat = state.seat,
-            selectedSq = state.selectedSq,
-            legalTargets = state.legalTargets,
-            lastMove = state.lastMove,
-            engineMove = state.engineMove,
-            enabled = !state.isGameOver,
-            onSquareClick = onSquareTap,
+        if (state.showBoardOnly) {
+            Spacer(Modifier.height(8.dp))
+            BoardOnly(
+                cells = state.cells,
+                seat = state.seat,
+                lastMove = state.lastMove,
+                engineMove = state.engineMove,
+                onSquareTap = onSquareTap,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Ответ движка озвучен в наушники. Доска показана несколько секунд…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (state.isBlindMode) {
+            Spacer(Modifier.height(8.dp))
+            StatusCard(state)
+            Spacer(Modifier.height(12.dp))
+            BlindInputPanel(
+                state = state,
+                onTap = onBlindTap,
+                onCommit = onBlindCommit,
+                onReset = onBlindReset,
+                onClearHalf = onBlindClearHalf,
+            )
+            Spacer(Modifier.height(8.dp))
+            BlindControlRow(
+                state = state,
+                onToggleBlindMode = onToggleBlindMode,
+            )
+        } else {
+            Spacer(Modifier.height(8.dp))
+            StatusCard(state)
+            Spacer(Modifier.height(12.dp))
+
+            BoardView(
+                cells = state.cells,
+                seat = state.seat,
+                selectedSq = state.selectedSq,
+                legalTargets = state.legalTargets,
+                lastMove = state.lastMove,
+                engineMove = state.engineMove,
+                enabled = !state.isGameOver,
+                onSquareClick = onSquareTap,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            InputRow(state, onInputChange, onSubmitInput)
+            Spacer(Modifier.height(8.dp))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onUndo,
+                    enabled = state.canUndo,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Отменить")
+                }
+                OutlinedButton(
+                    onClick = { showNewGame = true },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Новая игра")
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        VoiceControlRow(
+            state = state,
+            onToggleVoice = onToggleVoice,
+            onToggleTts = onToggleTts,
+            hasVoiceRecognizer = hasVoiceRecognizer,
         )
 
-        Spacer(Modifier.height(12.dp))
-        InputRow(state, onInputChange, onSubmitInput)
         Spacer(Modifier.height(8.dp))
-
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                onClick = onUndo,
-                enabled = state.canUndo,
+                onClick = onOpenSettings,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Отменить")
+                Text("Настройки")
             }
             OutlinedButton(
-                onClick = { showNewGame = true },
+                onClick = onOpenEditor,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Новая игра")
+                Text("Редактор позиции")
             }
         }
-        Spacer(Modifier.height(8.dp))
     }
 
     if (showNewGame) {
@@ -124,7 +201,7 @@ private fun Header(state: GameUiState) {
         state.isGameOver -> "КОНЕЦ"
         state.isThinking -> "ДУМАЮ…"
         state.isUserTurn -> "ХОД ЗА ВАС"
-        else -> "ХОД СОПЕРТНИКА"
+        else -> "ХОД СОПЕРНИКА"
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -262,6 +339,248 @@ private fun InputRow(
             Text("Ход")
         }
     }
+}
+
+/** Режим слепого ввода: две полноразмерные половины (строка / столбец). */
+@Composable
+private fun BlindInputPanel(
+    state: GameUiState,
+    onTap: (Boolean) -> Unit,
+    onCommit: () -> Unit,
+    onReset: () -> Unit,
+    onClearHalf: (Boolean) -> Unit,
+) {
+    val bs = state.blindState
+    val phaseLabel = when (bs.phase) {
+        BlindPhase.FROM_ROW -> "Строка откуда (левая)"
+        BlindPhase.FROM_COL -> "Столбец откуда (правая)"
+        BlindPhase.TO_ROW -> "Строка куда (левая)"
+        BlindPhase.TO_COL -> "Столбец куда (правая)"
+        BlindPhase.COMMITTED -> "Ход принят"
+        BlindPhase.ERROR -> "Ошибка"
+    }
+
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = phaseLabel,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(8.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BlindHalf(
+                modifier = Modifier.weight(1f),
+                label = "Строка (1–8 тапов)",
+                isLeft = true,
+                digit = currentDigitFor(bs, true),
+                savedDigit = bs.fromRow ?: bs.toRow,
+                onTap = { onTap(true) },
+                onClear = { onClearHalf(true) },
+                active = bs.phase == BlindPhase.FROM_ROW || bs.phase == BlindPhase.TO_ROW,
+            )
+            BlindHalf(
+                modifier = Modifier.weight(1f),
+                label = "Столбец (1–8 тапов)",
+                isLeft = false,
+                digit = currentDigitFor(bs, false),
+                savedDigit = bs.fromCol ?: bs.toCol,
+                onTap = { onTap(false) },
+                onClear = { onClearHalf(false) },
+                active = bs.phase == BlindPhase.FROM_COL || bs.phase == BlindPhase.TO_COL,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        val digits = buildString {
+            bs.fromRow?.let { append(it) }
+            bs.fromCol?.let { append(it) }
+            bs.toRow?.let { append(it) }
+            bs.toCol?.let { append(it) }
+        }
+        if (digits.isNotEmpty()) {
+            Text(
+                text = "Введено: $digits",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+
+        val error = bs.error
+        if (error != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onCommit,
+                enabled = bs.phase == BlindPhase.COMMITTED,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Принять ход")
+            }
+            Button(
+                onClick = onReset,
+                modifier = Modifier.weight(1f),
+            ) {
+                Text("Сбросить")
+            }
+        }
+    }
+}
+
+private fun currentDigitFor(bs: BlindInputState, isLeft: Boolean): Int {
+    return when (bs.phase) {
+        BlindPhase.FROM_ROW, BlindPhase.TO_ROW ->
+            if (isLeft) bs.currentDigit else 0
+        BlindPhase.FROM_COL, BlindPhase.TO_COL ->
+            if (!isLeft) bs.currentDigit else 0
+        else -> 0
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BlindHalf(
+    label: String,
+    isLeft: Boolean,
+    digit: Int,
+    savedDigit: Int?,
+    onTap: () -> Unit,
+    onClear: () -> Unit,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(
+                if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                else MaterialTheme.colorScheme.surface
+            )
+            .border(
+                if (active) 2.dp else 1.dp,
+                MaterialTheme.colorScheme.primary,
+                RoundedCornerShape(12.dp),
+            )
+            .combinedClickable(
+                onClick = { if (active) onTap() },
+                onLongClick = onClear,
+            )
+            .padding(16.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = when {
+                digit > 0 -> digit.toString()
+                savedDigit != null -> "$savedDigit ✓"
+                else -> "—"
+            },
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "долгое нажатие — сброс",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BlindControlRow(
+    state: GameUiState,
+    onToggleBlindMode: () -> Unit,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(
+            onClick = onToggleBlindMode,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(if (state.isBlindMode) "Выйти из слепого ввода" else "Слепой ввод")
+        }
+        Text(
+            text = if (state.headsetConnected) "гарнитура" else "без гарнитуры",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Микрофон слушает непрерывно, пока включён и очередь соперника. */
+@Composable
+private fun VoiceControlRow(
+    state: GameUiState,
+    onToggleVoice: () -> Unit,
+    onToggleTts: () -> Unit,
+    hasVoiceRecognizer: Boolean,
+) {
+    if (state.isBlindMode || state.showBoardOnly) return
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (hasVoiceRecognizer) {
+            MicIcon(
+                listening = state.isListening,
+                enabled = state.voiceEnabled,
+                onClick = { onToggleVoice() },
+            )
+            Text(
+                text = when {
+                    state.isListening -> "СЛУШАЮ…"
+                    state.voiceEnabled -> "микрофон"
+                    else -> "микрофон выкл."
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = if (state.isListening) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        SpeakerIcon(
+            enabled = state.ttsEnabled,
+            onClick = { onToggleTts() },
+        )
+        Text(
+            text = "озвучка",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun BoardOnly(
+    cells: List<Int>,
+    seat: Seat,
+    lastMove: Move?,
+    engineMove: Move?,
+    onSquareTap: (Int) -> Unit,
+) {
+    BoardView(
+        cells = cells,
+        seat = seat,
+        selectedSq = null,
+        legalTargets = emptySet(),
+        lastMove = lastMove,
+        engineMove = engineMove,
+        enabled = false,
+        onSquareClick = onSquareTap,
+    )
 }
 
 @Composable
