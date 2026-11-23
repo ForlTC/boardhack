@@ -49,6 +49,7 @@ private val LastMoveBorder = Color(0x773C2A1A)
 private val TargetDot = Color(0xAA2E7D32)
 private val UserHomeTint = Color(0x262E7D32)
 private val OpponentHomeTint = Color(0x26C62828)
+private val TargetZoneTint = Color(0x4A2E7D32)
 
 /**
  * Доска всегда рисуется из системы координат пользователя: строка 1 внизу,
@@ -66,6 +67,7 @@ fun BoardView(
     engineMove: Move?,
     enabled: Boolean,
     onSquareClick: (Int) -> Unit,
+    targetCells: Set<Int> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     val labelColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
@@ -118,6 +120,7 @@ fun BoardView(
                                 rules = rules,
                                 selected = selectedSq == engineSq,
                                 target = engineSq in legalTargets,
+                                targetCell = engineSq in targetCells,
                                 isLast = isLast,
                                 isSuggestion = isEngineMove,
                                 enabled = enabled,
@@ -159,6 +162,7 @@ private fun SquareCell(
     rules: GameRules,
     selected: Boolean,
     target: Boolean,
+    targetCell: Boolean,
     isLast: Boolean,
     isSuggestion: Boolean,
     enabled: Boolean,
@@ -171,6 +175,8 @@ private fun SquareCell(
     // Дома берутся из правил (канонические координаты), переводим в пользовательские.
     val userHome = rules.home(seat.engineSide).contains(seat.toUser(engineSq))
     val opponentHome = rules.home(opponentOf(seat.engineSide)).contains(seat.toUser(engineSq))
+    // Целевая зона — дом противника, куда нужно привести шашки.
+    val isTargetZone = targetCell
 
     val pieceDescription = when (piece) {
         WHITE_MAN -> if (seat.engineSide == WHITE) "ваша шашка" else "шашка соперника"
@@ -185,6 +191,7 @@ private fun SquareCell(
             .background(base)
             .then(if (userHome) Modifier.background(UserHomeTint) else Modifier)
             .then(if (opponentHome) Modifier.background(OpponentHomeTint) else Modifier)
+            .then(if (isTargetZone && !opponentHome) Modifier.background(TargetZoneTint) else Modifier)
             .then(
                 if (isLast) {
                     Modifier.border(2.dp, LastMoveBorder, RoundedCornerShape(2.dp))

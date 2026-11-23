@@ -147,9 +147,9 @@ class MainActivity : ComponentActivity() {
                     }
                     Screen.EDITOR -> {
                         PositionEditor(
-                            onBoardConfigured = { board ->
+                            onBoardConfigured = { board, newRules ->
                                 currentScreen = Screen.GAME
-                                viewModel.startNewGameWithBoard(board, settingsSeat)
+                                viewModel.startNewGameWithBoard(board, settingsSeat, newRules)
                             },
                             onBack = { currentScreen = Screen.GAME },
                         )

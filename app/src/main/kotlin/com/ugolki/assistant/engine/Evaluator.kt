@@ -46,24 +46,36 @@ class Evaluator(
         var blackTotalCost = 0
         var blackMaxCost = 0
 
+        // Сколько клеток цели Occupied своими шашками — бонус заполняет все клетки.
+        var whiteOccupiedTarget = 0
+        var blackOccupiedTarget = 0
+
         for (sq in 0 until TOTAL_SQUARES) {
             when (board.get(sq)) {
                 WHITE_MAN -> {
                     val value = cost[WHITE][sq]
                     whiteTotalCost += value
                     if (value > whiteMaxCost) whiteMaxCost = value
+                    if (rules.target(WHITE).contains(sq)) whiteOccupiedTarget++
                 }
                 BLACK_MAN -> {
                     val value = cost[BLACK][sq]
                     blackTotalCost += value
                     if (value > blackMaxCost) blackMaxCost = value
+                    if (rules.target(BLACK).contains(sq)) blackOccupiedTarget++
                 }
             }
         }
 
+        // Бонус за каждую Occupied целевую клетку — заставляет движок заполнять
+        // все клетки дома противника, а не бросать одну шашку водить туда-сюда.
+        val targetFillBonus = 500
+        val whiteBonus = whiteOccupiedTarget * targetFillBonus
+        val blackBonus = blackOccupiedTarget * targetFillBonus
+
         // Отстающая шашка: разница самых дорогих шашек сторон.
         val straggler = (blackMaxCost - whiteMaxCost) * stragglerPercent / 100
-        val score = blackTotalCost - whiteTotalCost + straggler
+        val score = blackTotalCost - whiteTotalCost + straggler - blackBonus + whiteBonus
         return (if (sideToMove == WHITE) score else -score) + tempoBonus
     }
 }
