@@ -30,9 +30,11 @@ import androidx.compose.ui.unit.sp
 import com.ugolki.assistant.engine.BLACK
 import com.ugolki.assistant.engine.BLACK_MAN
 import com.ugolki.assistant.engine.EMPTY
+import com.ugolki.assistant.engine.GameRules
 import com.ugolki.assistant.engine.Move
 import com.ugolki.assistant.engine.WHITE
 import com.ugolki.assistant.engine.WHITE_MAN
+import com.ugolki.assistant.engine.opponentOf
 import com.ugolki.assistant.game.Seat
 
 private val LightSquare = Color(0xFFEED8B0)
@@ -57,6 +59,7 @@ private val OpponentHomeTint = Color(0x26C62828)
 fun BoardView(
     cells: List<Int>,
     seat: Seat,
+    rules: GameRules,
     selectedSq: Int?,
     legalTargets: Set<Int>,
     lastMove: Move?,
@@ -112,6 +115,7 @@ fun BoardView(
                                 userSq = userSq,
                                 piece = piece,
                                 seat = seat,
+                                rules = rules,
                                 selected = selectedSq == engineSq,
                                 target = engineSq in legalTargets,
                                 isLast = isLast,
@@ -152,6 +156,7 @@ private fun SquareCell(
     userSq: Int,
     piece: Int,
     seat: Seat,
+    rules: GameRules,
     selected: Boolean,
     target: Boolean,
     isLast: Boolean,
@@ -163,8 +168,9 @@ private fun SquareCell(
     val row = userSq / 8
     val col = userSq % 8
     val base = if ((row + col) % 2 == 0) DarkSquare else LightSquare
-    val userHome = row < 3 && col < 3
-    val opponentHome = row >= 5 && col >= 5
+    // Дома берутся из правил (канонические координаты), переводим в пользовательские.
+    val userHome = rules.home(seat.engineSide).contains(seat.toUser(engineSq))
+    val opponentHome = rules.home(opponentOf(seat.engineSide)).contains(seat.toUser(engineSq))
 
     val pieceDescription = when (piece) {
         WHITE_MAN -> if (seat.engineSide == WHITE) "ваша шашка" else "шашка соперника"

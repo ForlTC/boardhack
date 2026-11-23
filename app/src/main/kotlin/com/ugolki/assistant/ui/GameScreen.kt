@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.ugolki.assistant.engine.BLACK
 import com.ugolki.assistant.engine.BLACK_WINS
 import com.ugolki.assistant.engine.DRAW
+import com.ugolki.assistant.engine.GameRules
 import com.ugolki.assistant.engine.Move
 import com.ugolki.assistant.engine.WHITE
 import com.ugolki.assistant.engine.WHITE_WINS
@@ -95,6 +96,7 @@ fun GameScreen(
             BoardOnly(
                 cells = state.cells,
                 seat = state.seat,
+                rules = state.rules,
                 lastMove = state.lastMove,
                 engineMove = state.engineMove,
                 onSquareTap = onSquareTap,
@@ -129,6 +131,7 @@ fun GameScreen(
             BoardView(
                 cells = state.cells,
                 seat = state.seat,
+                rules = state.rules,
                 selectedSq = state.selectedSq,
                 legalTargets = state.legalTargets,
                 lastMove = state.lastMove,
@@ -567,6 +570,7 @@ private fun VoiceControlRow(
 private fun BoardOnly(
     cells: List<Int>,
     seat: Seat,
+    rules: GameRules,
     lastMove: Move?,
     engineMove: Move?,
     onSquareTap: (Int) -> Unit,
@@ -574,6 +578,7 @@ private fun BoardOnly(
     BoardView(
         cells = cells,
         seat = seat,
+        rules = rules,
         selectedSq = null,
         legalTargets = emptySet(),
         lastMove = lastMove,

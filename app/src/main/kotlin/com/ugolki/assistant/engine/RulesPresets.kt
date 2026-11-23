@@ -16,18 +16,18 @@ object RulesPresets {
     fun standard(): GameRules = GameRules.STANDARD
 
     /**
-     * 3×4: белые занимают a1-c4 (12 клеток), чёрные f5-h8 (12 клеток),
-     * по 12 шашек.
+     * 3×4: белые занимают 3 строки × 4 колонки (a1-d3), чёрные f6-h8 в 3 строки × 4 колонки (e6-h8),
+     * по 12 шашек. Высота дома — 3 строки, ширина — 4 колонки.
      */
     fun threeByFour(): GameRules {
         val whiteHome = buildList {
-            for (row in 0..3) {
-                for (col in 0..2) add(row * 8 + col)
+            for (row in 0..2) {
+                for (col in 0..3) add(row * 8 + col)
             }
         }.toIntArray()
         val blackHome = buildList {
-            for (row in 4..7) {
-                for (col in 5..7) add(row * 8 + col)
+            for (row in 5..7) {
+                for (col in 4..7) add(row * 8 + col)
             }
         }.toIntArray()
         return GameRules.fromHomes(whiteHome, blackHome, id = "3x4")

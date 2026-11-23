@@ -1,6 +1,7 @@
 package com.ugolki.assistant.ui
 
 import com.ugolki.assistant.engine.EMPTY
+import com.ugolki.assistant.engine.GameRules
 import com.ugolki.assistant.engine.Move
 import com.ugolki.assistant.engine.ONGOING
 import com.ugolki.assistant.engine.TOTAL_SQUARES
@@ -38,6 +39,8 @@ data class GameUiState(
     val voiceEnabled: Boolean = true,
     /** Распознаватель сейчас слушает микрофон. */
     val isListening: Boolean = false,
+    /** Правила расстановки (дома и цели) — для подсветки домов на доске. */
+    val rules: GameRules = GameRules.STANDARD,
 ) {
     val isUserTurn: Boolean get() = sideToMove == seat.engineSide
     val isGameOver: Boolean get() = status != ONGOING

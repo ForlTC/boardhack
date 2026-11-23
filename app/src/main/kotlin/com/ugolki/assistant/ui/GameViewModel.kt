@@ -661,6 +661,7 @@ class GameViewModel(
             headsetConnected = speechSynthesizer?.isHeadsetConnected == true,
             voiceEnabled = current?.voiceEnabled ?: true,
             isListening = false,
+            rules = session.rules,
         )
     }
 
