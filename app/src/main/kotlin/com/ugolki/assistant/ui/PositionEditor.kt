@@ -25,7 +25,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.ugolki.assistant.engine.BLACK
 import com.ugolki.assistant.engine.BLACK_MAN
 import com.ugolki.assistant.engine.Board
 import com.ugolki.assistant.engine.EMPTY
@@ -45,14 +44,26 @@ fun PositionEditor(
     BackHandler(onBack = { onBack() })
 
     var cells by remember { mutableStateOf(List(TOTAL_SQUARES) { EMPTY }) }
-    var rules by remember { mutableStateOf<GameRules>(GameRules.STANDARD) }
+    var placingColor by remember { mutableStateOf(WHITE_MAN) } // что ставим сейчас
+    var rules by remember { mutableStateOf<GameRules>(RulesPresets.threeByFour()) }
     var mirrorMode by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // Пользователь всегда играет белыми: ближний угол (дом белых) — его шашки,
-    // за них будет играть движок. Цель — дом чёрных (противоположный угол).
-    val userHome = rules.home(WHITE)
-    val userTarget = rules.target(WHITE) // дом чёрных — куда нужно привести шашки
+    // Пользовательские координаты: строка 0 = ближняя к пользователю (нижняя)
+    // userSq = row * 8 + col, row 0..3 = нижняя половина (своя)
+    val userHomeRows = 0..3
+    val opponentHomeRows = 4..7
+
+    // Целевые клетки для шашек пользователя (белые): дом противника в пользовательских координатах
+    val userTargetEngine = rules.target(WHITE).toSet()
+    val userTargetUser = userTargetEngine.map { Seat.WHITE.toUser(it) }.toSet()
+
+    // Клетки где уже стоят свои шашки (белые) — нужно подсветить их цели
+    val ownPieces = cells.mapIndexed { sq, piece ->
+        sq to piece
+    }.filter { it.second == WHITE_MAN }
+        .map { it.first }
+        .toSet()
 
     Column(
         modifier = Modifier
@@ -77,30 +88,34 @@ fun PositionEditor(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Пресет расстановки
+        // Выбор цвета шашки которую ставим
         Text(
-            text = "Расстановка:",
+            text = "Ставить шашку:",
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.height(8.dp))
-        RulesPresets.all().forEach { (name, rule) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(
-                    selected = rules.id == rule.id,
-                    onClick = {
-                        rules = rule
-                        cells = List(TOTAL_SQUARES) { EMPTY }
-                    },
-                )
-                Text(
-                    text = name,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = placingColor == WHITE_MAN,
+                onClick = { placingColor = WHITE_MAN },
+            )
+            Text(
+                text = "Белая (моя, нижняя)",
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.width(24.dp))
+            RadioButton(
+                selected = placingColor == BLACK_MAN,
+                onClick = { placingColor = BLACK_MAN },
+            )
+            Text(
+                text = "Чёрная (соперника, верхняя)",
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -131,13 +146,31 @@ fun PositionEditor(
 
         // Подсказка
         Text(
-            text = "Ближний угол — ваши шашки (за них играет движок). " +
-                "Подсвеченная зона — цель, куда нужно привести шашки.",
+            text = if (mirrorMode) {
+                "Ставьте шашки на нижней половине доски. " +
+                    "Зеркальные клетки на верхней половине подсвечиваются."
+            } else {
+                "Расставьте шашки обоих сторон. " +
+                    "Подсвечены клетки куда должны дойти ваши шашки."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         Spacer(modifier = Modifier.height(12.dp))
+
+        // Вычисляем подсветку: только если есть поставленные шашки
+        val highlightCells = if (ownPieces.isEmpty()) emptySet<Int>() else
+            if (mirrorMode) {
+                // Зеркальные клетки для поставленных своих шашек
+                ownPieces.flatMap { sq ->
+                    val mirrorSq = turned(sq)
+                    setOf(mirrorSq)
+                }.toSet()
+            } else {
+                // Целевые клетки (дом противника) если есть свои шашки
+                userTargetUser
+            }
 
         // Доска 8x8 (та же отрисовка, что на главном экране)
         BoardView(
@@ -156,25 +189,44 @@ fun PositionEditor(
 
                 when {
                     current == EMPTY -> {
-                        // Ставим белую шашку (моя, ближний угол) или чёрную (дальний угол)
-                        val isUserHome = userHome.contains(engineSq)
-                        newCells[engineSq] = if (isUserHome || !mirrorMode) WHITE_MAN else BLACK_MAN
+                        // Ставим выбранный цвет, но только на своей половине для белых,
+                        // на любой клетке для чёрных
+                        val isLowerHalf = userSq / 8 in userHomeRows
+                        val isUpperHalf = userSq / 8 in opponentHomeRows
+
+                        when (placingColor) {
+                            WHITE_MAN -> {
+                                // Белые только на нижней половине
+                                if (isLowerHalf) newCells[engineSq] = WHITE_MAN
+                            }
+                            BLACK_MAN -> {
+                                // Чёрные только на верхней половине
+                                if (isUpperHalf) newCells[engineSq] = BLACK_MAN
+                            }
+                        }
                     }
-                    current == WHITE_MAN -> newCells[engineSq] = EMPTY
-                    current == BLACK_MAN -> newCells[engineSq] = EMPTY
+                    current == WHITE_MAN || current == BLACK_MAN -> newCells[engineSq] = EMPTY
                 }
 
-                // Зеркальная расстановка: при постановке на ближний угол ставим чёрную на противоположную
+                // Зеркальная расстановка: при постановке белой на нижней половине
+                // ставим чёрную на зеркальную клетку в верхней половине
                 if (mirrorMode && current == EMPTY && newCells[engineSq] == WHITE_MAN) {
                     val mirrorEngineSq = turned(engineSq)
                     if (mirrorEngineSq != engineSq && newCells[mirrorEngineSq] == EMPTY) {
                         newCells[mirrorEngineSq] = BLACK_MAN
                     }
                 }
+                // При удалении белой в зеркальном режиме удаляем и чёрную зеркальную
+                if (mirrorMode && current == WHITE_MAN && newCells[engineSq] == EMPTY) {
+                    val mirrorEngineSq = turned(engineSq)
+                    if (mirrorEngineSq != engineSq && newCells[mirrorEngineSq] == BLACK_MAN) {
+                        newCells[mirrorEngineSq] = EMPTY
+                    }
+                }
 
                 cells = newCells
             },
-            targetCells = userTarget.toSet(),
+            targetCells = highlightCells,
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -187,7 +239,7 @@ fun PositionEditor(
                 },
             ) {
                 Text(
-                    text = "Очистить",
+                    text = "Сбросить",
                     color = MaterialTheme.colorScheme.primary,
                 )
             }

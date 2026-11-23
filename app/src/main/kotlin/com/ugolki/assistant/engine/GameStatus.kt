@@ -26,14 +26,9 @@ object GameStatus {
         val whiteInGoal = board.countMenOn(rules.target(WHITE), WHITE_MAN)
         val blackInGoal = board.countMenOn(rules.target(BLACK), BLACK_MAN)
 
-        // Все клетки цели Occupied своими шашками — полная победа.
-        // Если шашек меньше чем клеток в цели, считаем что все свои шашки в цели.
-        val whiteTargetSize = rules.target(WHITE).size
-        val blackTargetSize = rules.target(BLACK).size
-        val whiteAllCellsFilled = whiteInGoal == whiteTargetSize
-        val blackAllCellsFilled = blackInGoal == blackTargetSize
-        val whiteFinished = whiteCount > 0 && (whiteAllCellsFilled || whiteInGoal == whiteCount)
-        val blackFinished = blackCount > 0 && (blackAllCellsFilled || blackInGoal == blackCount)
+        // Победа: все свои шашки Occupied целевые клетки (дом противника).
+        val whiteFinished = whiteCount > 0 && whiteInGoal == whiteCount
+        val blackFinished = blackCount > 0 && blackInGoal == blackCount
 
         if (whiteFinished && blackFinished) return DRAW
         if (blackFinished) return BLACK_WINS
