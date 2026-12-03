@@ -1,85 +1,307 @@
 package com.ugolki.assistant.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.PI
+import com.ugolki.assistant.games.core.GameId
+import com.ugolki.assistant.games.core.GameMenuItem
 
-/** Микрофон: цветной — слушает/готов, серый с перечёркиванием — выключен. */
+private val VoiceButtonBackground = Color(0xFF0E0E0E)
+
+/** Микрофон: белая иконка на тёмной кнопке, перечёркнутая — выключен. */
 @Composable
 fun MicIcon(
     listening: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val color = when {
-        listening -> MaterialTheme.colorScheme.primary
-        enabled -> MaterialTheme.colorScheme.onSurface
-        else -> MaterialTheme.colorScheme.error
-    }
-    val symbol = if (listening) "🎤" else if (enabled) "🎙️" else "🔇"
-    IconButton(onClick = onClick, enabled = true) {
-        Box(
-            modifier = Modifier.size(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = symbol,
-                fontSize = 20.sp,
-                color = color,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Medium,
-            )
-        }
+    VoiceToggleButton(
+        on = enabled,
+        contentDescription = if (enabled) "Выключить микрофон" else "Включить микрофон",
+        onTint = if (listening) MaterialTheme.colorScheme.primary else Color.White,
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = if (enabled) Icons.Filled.Mic else Icons.Filled.MicOff,
+            contentDescription = null,
+            modifier = Modifier.size(30.dp),
+            tint = if (enabled) {
+                if (listening) MaterialTheme.colorScheme.primary else Color.White
+            } else {
+                Color.White.copy(alpha = 0.9f)
+            },
+        )
     }
 }
 
-/** Динамик: цветной — включён, серый с крестиком — выключен. */
+/** Динамик: белая иконка на тёмной кнопке, перечёркнутая — выключен. */
 @Composable
 fun SpeakerIcon(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val color = if (enabled) MaterialTheme.colorScheme.onSurface
-    else MaterialTheme.colorScheme.error
-    val symbol = if (enabled) "🔊" else "🔇"
-    IconButton(onClick = onClick, enabled = true) {
-        Box(
-            modifier = Modifier.size(32.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = symbol,
-                fontSize = 20.sp,
-                color = color,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Medium,
+    VoiceToggleButton(
+        on = enabled,
+        contentDescription = if (enabled) "Выключить озвучку" else "Включить озвучку",
+        onTint = Color.White,
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = if (enabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+            contentDescription = null,
+            modifier = Modifier.size(30.dp),
+            tint = if (enabled) Color.White else Color.White.copy(alpha = 0.9f),
+        )
+    }
+}
+
+/** Кнопка запуска слепого ввода: две вертикальные полосы, как на образце. */
+@Composable
+fun BlindInputIcon(onClick: () -> Unit) {
+    VoiceToggleButton(
+        on = true,
+        contentDescription = "Слепой ввод",
+        onTint = Color.White,
+        onClick = onClick,
+    ) {
+        Canvas(modifier = Modifier.size(30.dp)) {
+            val barWidth = 6.dp.toPx()
+            val gap = 3.dp.toPx()
+            val height = size.height * 0.6f
+            val y = (size.height - height) / 2f
+            val total = barWidth * 2 + gap
+            val x0 = (size.width - total) / 2f
+            // Острые углы без скругления, полосы ближе друг к другу.
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(x0, y),
+                size = Size(barWidth, height),
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(x0 + barWidth + gap, y),
+                size = Size(barWidth, height),
             )
         }
     }
 }
 
-/** Стрелочка назад: острая, под углом 50 градусов к стволу, цветная по теме. */
 @Composable
-fun BackArrow(onClick: () -> Unit) {
-    val color = MaterialTheme.colorScheme.onSurface
-    IconButton(onClick = onClick) {
-        Box(modifier = Modifier.size(24.dp)) {
-            Text(
-                text = "◀",
-                fontSize = 24.sp,
+private fun VoiceToggleButton(
+    on: Boolean,
+    contentDescription: String,
+    onTint: Color,
+    onClick: () -> Unit,
+    icon: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(60.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(VoiceButtonBackground)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        icon()
+    }
+}
+
+/**
+ * Шапка экрана: тонкая острая стрелка назад слева, заголовок по центру.
+ */
+@Composable
+fun ScreenHeader(
+    title: String,
+    onBack: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .clickable(onClick = onBack)
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+        ) {
+            BackChevron()
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.Center),
+        )
+    }
+}
+
+/**
+ * Тонкая стрелка выпадающего списка. В отличие от [Icons.Filled.ArrowDropDown]
+ * это контур с острым углом 90°, а не заливка с круглыми концами.
+ *
+ * Стрелка нарисована всегда вниз, а поворот делается анимацией: при
+ * открытии списка она плавно поворачивается по часовой стрелке на 180°.
+ */
+@Composable
+fun ThinChevron(open: Boolean, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.75f)
+    val angle by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "chevron",
+    )
+    Box(
+        modifier = modifier
+            .size(18.dp)
+            .rotate(angle),
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val cx = size.width / 2f
+            val cy = size.height / 2f
+            // Полуширина равна полувысоте — острый угол 90°.
+            val half = size.minDimension * 0.389f
+            val tipY = cy - half
+            val endY = cy + half
+            val thickness = 2.4.dp.toPx()
+            // Внутренний контур ленты: сдвиг по нормали к сторонам угла.
+            val shift = thickness * 0.7071f
+            val tipShift = thickness * 1.4142f
+            drawPath(
+                path = Path().apply {
+                    moveTo(cx - half, endY)
+                    lineTo(cx, tipY)
+                    lineTo(cx + half, endY)
+                    lineTo(cx + half - shift, endY - shift)
+                    lineTo(cx, tipY + tipShift)
+                    lineTo(cx - half + shift, endY - shift)
+                    close()
+                },
                 color = color,
             )
         }
+    }
+}
+
+/** Кнопки выбора игры одной строкой: выбранная залита, остальные с обводкой. */
+@Composable
+fun GameSwitchRow(
+    items: List<GameMenuItem>,
+    selected: GameId,
+    onSelect: (GameId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items.forEach { item ->
+            val isSelected = item.id == selected
+            val available = item.available
+            val label = if (available) item.displayName else "${item.displayName} (скоро)"
+            // Название умещается целиком: узкие отступы, одна строка, размер
+            // текста как у обычной кнопки Material.
+            val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+            if (isSelected) {
+                Button(
+                    onClick = { onSelect(item.id) },
+                    modifier = Modifier.weight(1f),
+                    enabled = available,
+                    contentPadding = padding,
+                ) {
+                    Text(text = label, maxLines = 1, softWrap = false)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = { onSelect(item.id) },
+                    modifier = Modifier.weight(1f),
+                    enabled = available,
+                    contentPadding = padding,
+                ) {
+                    Text(
+                        text = label,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (available) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Стрелочка назад: тонкий острый шеврон без подложки, как на образце. */
+@Composable
+fun BackArrow(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+    ) {
+        BackChevron()
+    }
+}
+
+@Composable
+private fun BackChevron() {
+    val color = MaterialTheme.colorScheme.onSurface
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+        // Остриё слева — стрелка указывает назад, влево.
+        val topX = size.width - 4.dp.toPx()
+        val midX = 4.dp.toPx()
+        val top = Offset(topX, size.height * 0.12f)
+        val corner = Offset(midX, size.height / 2f)
+        val bottom = Offset(topX, size.height * 0.88f)
+        drawPath(
+            path = Path().apply {
+                moveTo(top.x, top.y)
+                lineTo(corner.x, corner.y)
+                lineTo(bottom.x, bottom.y)
+            },
+            color = color,
+            style = stroke,
+        )
     }
 }
