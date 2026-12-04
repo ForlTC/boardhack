@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Автор: JohnPablok (opengameart.org/content/chess-pieces-and-board-squares),
+     производная от набора Colin M.L. Burnett, CC BY-SA 3.0. -->
+<!-- Изменение: чёрные фигуры получили тёмную заливку (#292724) для читаемости
+     на светлых клетках; в оригинале это только светлый контур без заливки. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="45dp"
+    android:height="45dp"
+    android:viewportWidth="45"
+    android:viewportHeight="45">
+    <group
+        android:name="cburnett"
+        android:translateX="1.199"
+        android:translateY="1.000"
+        android:scaleX="0.11075"
+        android:scaleY="0.11075">
+        <path android:pathData="M70.18,352c61.25-33.41,172.61-33.41,233.85,0"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M70.18,313c61.25-33.41,172.61-33.41,233.85,0"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M70.18,274.07c61.25-33.41,172.61-33.41,233.85,0"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M70.18,352c61.25,39,172.61,39,233.85,0v-78S404.25,224,370.84,157.15c-44.54-72.38-150.33-39-178.17,44.54v0C153.69,118.17,47.9,84.76,14.5,157.15-18.91,224,70.18,268.51,70.18,268.51Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M192.67,241.06s50.11-83.52,33.41-116.93c0,0-11.14-27.84-33.41-27.84s-33.41,27.84-33.41,27.84c-16.7,33.41,33.41,116.93,33.41,116.93"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+        <path android:pathData="M 193.37 132.5 L 190.37 132.5 L 177.2 127.33 L 177.2 70.89 L 154.58 70.73 L 147.18 63.28 L 147.18 48.19 L 155.71 39.61 L 177.2 39.48 L 177.2 21.17 L 187.37 7 L 197.37 7 L 208.54 21.17 L 208.54 39.67 L 229.96 40.13 L 238.56 47.9 L 238.56 64.13 L 228.02 70.89 L 208.54 71.54 L 208.54 127.33 L 196.37 132.5 L 193.37 132.5 Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+        <path android:pathData="M192.67,85.17V22.48"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

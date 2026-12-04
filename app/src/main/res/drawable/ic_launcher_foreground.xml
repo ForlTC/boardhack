@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Иконка «Уголки»: кластеры шашек 3×3 в противоположных углах. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Белые шашки, нижний левый угол -->
+    <path android:fillColor="#FAF7EE" android:pathData="M28.5,57a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M37.5,57a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M46.5,57a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M28.5,66a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M37.5,66a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M46.5,66a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M28.5,75a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M37.5,75a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FAF7EE" android:pathData="M46.5,75a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <!-- Янтарные шашки, верхний правый угол -->
+    <path android:fillColor="#FFC107" android:pathData="M52.5,33a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M61.5,33a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M70.5,33a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M52.5,42a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M61.5,42a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M70.5,42a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M52.5,51a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M61.5,51a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+    <path android:fillColor="#FFC107" android:pathData="M70.5,51a4.5,4.5 0 1,0 9,0a4.5,4.5 0 1,0 -9,0" />
+</vector>

@@ -148,7 +148,8 @@ class UgolkiEngineTest {
     fun testGameRulesStandardDistances() {
         val rules = GameRules.STANDARD
 
-        assertEquals(9, rules.menPerSide)
+        assertEquals(9, rules.menCount(WHITE))
+        assertEquals(9, rules.menCount(BLACK))
         assertEquals(10, rules.targetDistance[WHITE][0])  // a1 -> f6
         assertEquals(0, rules.targetDistance[WHITE][63])  // h8 в цели
         assertEquals(0, rules.cornerDistance[WHITE][63])  // дальний угол
@@ -239,11 +240,14 @@ class UgolkiEngineTest {
     }
 
     @Test
-    fun testRule40PliesHomeCheck() {
+    fun testNoPlyLimitsGameContinues() {
+        // Лимиты ходов (40/80) убраны: партия идёт до полного доведения шашек,
+        // номер полухода сам по себе статус не меняет.
         val board = Board.initial()
 
         assertEquals(ONGOING, GameStatus.checkStatus(board, WHITE, 79))
-        assertEquals(DRAW, GameStatus.checkStatus(board, WHITE, 80))
+        assertEquals(ONGOING, GameStatus.checkStatus(board, WHITE, 80))
+        assertEquals(ONGOING, GameStatus.checkStatus(board, WHITE, 400))
     }
 
     @Test

@@ -5,9 +5,12 @@ const val WHITE_WINS = 1
 const val BLACK_WINS = 2
 const val DRAW = 3
 
-const val HOME_PLIES = 80   // 40 ходов каждого игрока
-const val LIMIT_PLIES = 160 // 80 ходов каждого игрока
-
+/**
+ * Статус партии. По решению владельца лимиты ходов (правило 40 ходов и
+ * подсчёт на 160-м полуходе) убраны: партия заканчивается только тогда,
+ * когда сторона довела все шашки в цель. «Одно ответное действие» после
+ * заполнения цели белыми сохранено.
+ */
 object GameStatus {
 
     /**
@@ -26,7 +29,7 @@ object GameStatus {
         val whiteInGoal = board.countMenOn(rules.target(WHITE), WHITE_MAN)
         val blackInGoal = board.countMenOn(rules.target(BLACK), BLACK_MAN)
 
-        // Победа: все свои шашки Occupied целевые клетки (дом противника).
+        // Победа: все свои шашки в целевых клетках (дом противника).
         val whiteFinished = whiteCount > 0 && whiteInGoal == whiteCount
         val blackFinished = blackCount > 0 && blackInGoal == blackCount
 
@@ -34,25 +37,6 @@ object GameStatus {
         if (blackFinished) return BLACK_WINS
         // Белые ходят первыми, поэтому чёрные получают один ответный ход.
         if (whiteFinished && sideToMove == WHITE) return WHITE_WINS
-
-        // Правило 40 ходов (80 полуходов): кто не вывел шашки из дома или вернулся — проигрывает.
-        if (plyCount >= HOME_PLIES) {
-            val whiteStillAtHome = board.countMenOn(rules.home(WHITE), WHITE_MAN) > 0
-            val blackStillAtHome = board.countMenOn(rules.home(BLACK), BLACK_MAN) > 0
-
-            if (whiteStillAtHome && blackStillAtHome) return DRAW
-            if (whiteStillAtHome) return BLACK_WINS
-            if (blackStillAtHome) return WHITE_WINS
-        }
-
-        // Предел партии (160 полуходов): побеждает тот, у кого больше шашек в цели.
-        if (plyCount >= LIMIT_PLIES) {
-            return when {
-                whiteInGoal > blackInGoal -> WHITE_WINS
-                blackInGoal > whiteInGoal -> BLACK_WINS
-                else -> DRAW
-            }
-        }
 
         return ONGOING
     }

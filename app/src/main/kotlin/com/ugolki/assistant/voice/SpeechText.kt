@@ -19,6 +19,10 @@ fun Move.toSpeechText(seat: Seat): String {
     return "${fileName(fromUser)} ${rankName(fromUser)} — ${fileName(toUser)} ${rankName(toUser)}"
 }
 
+/** Озвучка одной пользовательской клетки: «би два». */
+internal fun userSquareSpeech(userSq: Int): String =
+    "${fileName(userSq)} ${rankName(userSq)}"
+
 private fun fileName(userSq: Int): String = when (userSq % 8) {
     0 -> "эй"
     1 -> "би"

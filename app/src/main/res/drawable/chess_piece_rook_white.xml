@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Автор: JohnPablok (opengameart.org/content/chess-pieces-and-board-squares),
+     производная от набора Colin M.L. Burnett, CC BY-SA 3.0. -->
+<!-- Изменение: чёрные фигуры получили тёмную заливку (#292724) для читаемости
+     на светлых клетках; в оригинале это только светлый контур без заливки. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="45dp"
+    android:height="45dp"
+    android:viewportWidth="45"
+    android:viewportHeight="45">
+    <group
+        android:name="cburnett"
+        android:translateX="6.057"
+        android:translateY="7.633"
+        android:scaleX="0.11075"
+        android:scaleY="0.11075">
+        <path android:pathData="M28,59.39H269"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+        <path android:pathData="M269,59.39,237.54,90.83H59.39L28,59.39"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M237.54,90.83V217.51H59.39V90.83"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14" />
+        <path android:pathData="M237.54,221.82,253.26,248H43.68l15.72-26.2"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M28,59.39V7H69.87V28h52.39V7h52.39V28h52.39V7H269V59.39"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M38.44,289.93V248H258.5v41.92Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M7,321.37H289.93V289.93H7Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

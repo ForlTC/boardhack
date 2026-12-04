@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.dp
 import com.ugolki.assistant.games.chess.ChessLevels
 import com.ugolki.assistant.games.core.GameId
 import com.ugolki.assistant.games.draughts.DraughtsLevels
-import com.ugolki.assistant.voice.BlindApplyMode
 import com.ugolki.assistant.voice.SpeechPhrases
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -53,10 +52,6 @@ fun SettingsScreen(
     onTtsSpeechRateChanged: (Float) -> Unit,
     ttsVolume: Float,
     onTtsVolumeChanged: (Float) -> Unit,
-    blindTimeoutSeconds: Int,
-    onBlindTimeoutSecondsChanged: (Int) -> Unit,
-    blindApplyMode: BlindApplyMode,
-    onBlindApplyModeChanged: (BlindApplyMode) -> Unit,
     voiceCancelCommand: String,
     onVoiceCancelCommandChanged: (String) -> Unit,
     voiceRepeatCommand: String,
@@ -148,17 +143,6 @@ fun SettingsScreen(
             onValueChange = onTtsVolumeChanged,
             valueRange = 0f..1f,
             steps = 9,
-        )
-
-        SectionDivider()
-
-        // ── Невидимый ввод ─────────────────────────────────────────
-        SectionTitle("Невидимый ввод")
-        Text(
-            text = "Кнопку подтверждаете вручную: тап по другой половине или " +
-                "кнопка «Подтвердить».",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         SectionDivider()

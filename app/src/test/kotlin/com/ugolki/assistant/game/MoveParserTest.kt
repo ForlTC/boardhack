@@ -44,6 +44,31 @@ class MoveParserTest {
     }
 
     @Test
+    fun testColumnHInText() {
+        // Столбец h понимают и латиница, и кириллическое «х», и слово «аш».
+        assertEquals(ParseResult.Success(15, 31), MoveParser.parse("h2 h4"))
+        assertEquals(ParseResult.Success(15, 31), MoveParser.parse("х2 х4"))
+    }
+
+    @Test
+    fun testColumnHSpokenVariants() {
+        val expected = ParseResult.Success(15, 31) // h2 -> h4
+        val phrases = listOf(
+            "аш два аш четыре",
+            "ха два ха четыре",
+            "хэ два хэ четыре",
+            "хе два хе четыре",
+            "эйч два эйч четыре",
+            "ашь два ашь четыре",
+            "а ш два а ш четыре",
+            "h2 h4",
+        )
+        for (phrase in phrases) {
+            assertEquals(phrase, expected, MoveParser.parseSpoken(phrase))
+        }
+    }
+
+    @Test
     fun testRussianNumberWords() {
         assertEquals(
             ParseResult.Success(40, 41),
@@ -99,7 +124,7 @@ class MoveParserTest {
 
     @Test
     fun testAllOpeningMovesRoundTripForBothSeats() {
-        for (seat in Seat.values()) {
+        for (seat in listOf(Seat.WHITE, Seat.BLACK)) {
             val session = GameSession(seat = seat)
             val legal = session.legalMoves()
             assertEquals(12, legal.size)

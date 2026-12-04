@@ -1,14 +1,22 @@
 package com.ugolki.assistant.ui
 
 import com.ugolki.assistant.engine.BLACK
+import com.ugolki.assistant.engine.BLACK_MAN
 import com.ugolki.assistant.engine.Board
+import com.ugolki.assistant.engine.GameRules
 import com.ugolki.assistant.engine.Move
 import com.ugolki.assistant.engine.MoveGenerator
-import com.ugolki.assistant.engine.SearchResult
+import com.ugolki.assistant.engine.RulesPresets
 import com.ugolki.assistant.engine.WHITE
+import com.ugolki.assistant.engine.WHITE_MAN
 import com.ugolki.assistant.game.GameSession
-import com.ugolki.assistant.game.MoveEngine
 import com.ugolki.assistant.game.Seat
+import com.ugolki.assistant.games.core.EnginePort
+import com.ugolki.assistant.games.core.EngineSearchResult
+import com.ugolki.assistant.games.core.GameId
+import com.ugolki.assistant.games.core.GamePosition
+import com.ugolki.assistant.games.corners.toUiMove
+import com.ugolki.assistant.voice.SpeechPhrases
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -27,30 +35,36 @@ import org.junit.Test
 class GameViewModelTest {
 
     /** Возвращает первый легальный ход — предсказуемая имитация движка. */
-    private class FirstLegalMoveEngine : MoveEngine {
+    private class FirstLegalMoveEngine : EnginePort {
         var calls = 0
             private set
 
+        /** Правила, с которыми прошёл последний поиск. */
+        var lastRules: GameRules? = null
+            private set
+
         override suspend fun search(
-            board: Board,
+            position: GamePosition,
             sideToMove: Int,
             plyCount: Int,
             timeBudgetMs: Long,
-        ): SearchResult {
+        ): EngineSearchResult {
             calls++
-            val move = MoveGenerator.generateLegalMoves(board, sideToMove).firstOrNull()
-            return SearchResult(move = move, score = 0, depth = 5)
+            val corners = position as GamePosition.Corners
+            lastRules = corners.rules
+            val move = MoveGenerator.generateLegalMoves(corners.board, sideToMove).firstOrNull()
+            return EngineSearchResult(move = move?.toUiMove(), depth = 5)
         }
     }
 
     /** Движок, который не находит ход: позиция остаётся за пользователем. */
-    private class NoMoveEngine : MoveEngine {
+    private class NoMoveEngine : EnginePort {
         override suspend fun search(
-            board: Board,
+            position: GamePosition,
             sideToMove: Int,
             plyCount: Int,
             timeBudgetMs: Long,
-        ): SearchResult = SearchResult(move = null, score = 0, depth = 0)
+        ): EngineSearchResult = EngineSearchResult(move = null, depth = 0)
     }
 
     @Before
@@ -67,6 +81,17 @@ class GameViewModelTest {
         MoveGenerator.generateLegalMoves(Board.initial(), WHITE).first()
 
     @Test
+    fun testSetLevelClampsAndUpdatesState() {
+        val viewModel = GameViewModel(NoMoveEngine())
+
+        viewModel.setLevel(0)
+        assertEquals(1, viewModel.state.value.level)
+
+        viewModel.setLevel(99)
+        assertEquals(5, viewModel.state.value.level)
+    }
+
+    @Test
     fun testEnginePlaysUserSideImmediately() {
         val viewModel = GameViewModel(FirstLegalMoveEngine())
 
@@ -76,7 +101,8 @@ class GameViewModelTest {
         assertEquals(BLACK, state.sideToMove)
         assertEquals(expected.from, state.lastMove?.from)
         assertEquals(expected.to, state.lastMove?.to)
-        assertEquals(expected, state.engineMove)
+        assertEquals(expected.from, state.engineMove?.from)
+        assertEquals(expected.to, state.engineMove?.to)
         assertEquals(5, state.engineDepth)
         assertFalse(state.isThinking)
         assertTrue(state.canUndo)
@@ -301,5 +327,102 @@ class GameViewModelTest {
 
         val opponentTurn = state.copy(sideToMove = BLACK)
         assertTrue(opponentTurn.canEnterInput)
+    }
+
+    @Test
+    fun testSearchReceivesSessionRules() {
+        val engine = FirstLegalMoveEngine()
+        val viewModel = GameViewModel(engine)
+        // Стартовая партия — стандартные правила.
+        assertEquals(GameRules.STANDARD.id, engine.lastRules?.id)
+
+        val threeByFour = RulesPresets.threeByFour()
+        viewModel.startNewGameWithRules(threeByFour, Seat.WHITE)
+
+        // Поиск после смены расстановки идёт именно по её правилам: плагин
+        // пересобирает пресет по id, поэтому сравниваем по id.
+        assertEquals(threeByFour.id, engine.lastRules?.id)
+        assertEquals(threeByFour.id, viewModel.state.value.cornersRules?.id)
+    }
+
+    @Test
+    fun testEditorBoardSearchReceivesExactCustomRules() {
+        val engine = FirstLegalMoveEngine()
+        val viewModel = GameViewModel(engine)
+        val board = Board.empty().apply {
+            set(0, WHITE_MAN)
+            set(8, WHITE_MAN)
+            set(58, BLACK_MAN)
+            set(61, BLACK_MAN)
+        }
+        val rules = GameRules.customFromBoard(board)
+
+        viewModel.startNewGameWithBoard(board, Seat.WHITE, rules)
+
+        // До движка доходят именно правила редактора, а не стандартные 3x3:
+        // у custom-правил тот же id и те же зоны целей.
+        assertEquals(GameRules.CUSTOM_ID, engine.lastRules?.id)
+        assertEquals(setOf(63, 55), engine.lastRules?.target(WHITE)?.toSet())
+        assertEquals(GameRules.CUSTOM_ID, viewModel.state.value.cornersRules?.id)
+        assertEquals(setOf(63, 55), rules.target(WHITE).toSet())
+    }
+
+    @Test
+    fun testGeneralSettingsSurviveGameRebuild() {
+        val previous = GameUiState(
+            inputMode = InputMode.BLIND,
+            ttsSpeechRate = 1.4f,
+            ttsVolume = 0.35f,
+            voiceCancelCommand = "отмена",
+            voiceRepeatCommand = "повтори",
+            phrases = SpeechPhrases(askFrom = "Откуда?"),
+            ttsEnabled = true,
+            speakWithoutHeadset = true,
+            voiceEnabled = true,
+            // Временное состояние партии переноситься не должно.
+            isBlindMode = true,
+            selectedSq = 5,
+            message = "старое",
+            // Параметры конкретной игры тоже переносятся отдельно.
+            level = 5,
+            timeBudgetSeconds = 7f,
+        )
+
+        val next = GameUiState(currentGame = GameId.CHESS)
+            .copyGeneralSettingsFrom(previous)
+
+        assertEquals(InputMode.BLIND, next.inputMode)
+        assertEquals(1.4f, next.ttsSpeechRate)
+        assertEquals(0.35f, next.ttsVolume)
+        assertEquals("отмена", next.voiceCancelCommand)
+        assertEquals("повтори", next.voiceRepeatCommand)
+        assertEquals("Откуда?", next.phrases.askFrom)
+        assertTrue(next.ttsEnabled)
+        assertTrue(next.speakWithoutHeadset)
+        assertTrue(next.voiceEnabled)
+
+        assertFalse(next.isBlindMode)
+        assertNull(next.selectedSq)
+        assertNull(next.message)
+        assertEquals(3, next.level)
+        assertEquals(1.5f, next.timeBudgetSeconds)
+    }
+
+    @Test
+    fun testEditorOriginFlagIsSetAndCleared() {
+        val viewModel = GameViewModel(NoMoveEngine())
+        val board = Board.empty().apply {
+            set(0, WHITE_MAN)
+            set(8, WHITE_MAN)
+            set(58, BLACK_MAN)
+            set(61, BLACK_MAN)
+        }
+
+        viewModel.startNewGameWithBoard(board, Seat.WHITE, GameRules.customFromBoard(board))
+        assertNotNull(viewModel.state.value.editorStartConfig)
+
+        // Обычная новая партия — пункт «как сейчас (из редактора)» пропадает.
+        viewModel.onNewGameForCurrentGame(Seat.WHITE)
+        assertNull(viewModel.state.value.editorStartConfig)
     }
 }

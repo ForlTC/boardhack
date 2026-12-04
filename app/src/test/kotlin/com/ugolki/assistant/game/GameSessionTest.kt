@@ -109,14 +109,21 @@ class GameSessionTest {
     }
 
     @Test
-    fun testHomeRuleAtEightyPlies() {
+    fun testNoPlyLimitsSessionContinues() {
+        // Лимиты ходов убраны: на 80-м полуходе партия не заканчивается,
+        // ходы легальны, статус — ONGOING до полного доведения шашек.
         val session = GameSession(
             seat = Seat.WHITE,
             initialBoard = Board.initial(),
             initialPlyCount = 80,
         )
 
-        assertEquals(DRAW, session.status())
+        assertEquals(ONGOING, session.status())
+        assertTrue(session.legalMoves().isNotEmpty())
+        assertEquals(
+            ApplyResult.Applied::class,
+            session.apply(session.legalMoves().first())::class,
+        )
     }
 
     @Test

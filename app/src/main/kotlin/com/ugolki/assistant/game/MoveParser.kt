@@ -15,7 +15,16 @@ package com.ugolki.assistant.game
  * «откуда» и «куда» из фразы с лишними словами (`ход бэ два на бэ четыре`).
  */
 sealed interface ParseResult {
-    data class Success(val fromUser: Int, val toUser: Int) : ParseResult
+    /**
+     * Ход по клеткам в рамке пользователя. [promotion] — фигура
+     * превращения; шахматы передают её из текста (`e7 e8 ферзь`), уголки
+     * оставляют null.
+     */
+    data class Success(
+        val fromUser: Int,
+        val toUser: Int,
+        val promotion: com.ugolki.assistant.games.core.PieceType? = null,
+    ) : ParseResult
     data class Failure(val error: ParseError) : ParseResult
 }
 
@@ -29,8 +38,8 @@ enum class ParseError {
 
 object MoveParser {
 
-    private val ALGEBRAIC = Regex("^([a-hа-з])([1-8])$")
-    private val ALGEBRAIC_OUT_OF_RANGE = Regex("^[a-hа-з][0-9]+$")
+    private val ALGEBRAIC = Regex("^([a-hа-зх])([1-8])$")
+    private val ALGEBRAIC_OUT_OF_RANGE = Regex("^[a-hа-зх][0-9]+$")
 
     private val FILLERS = setOf(
         "ход", "ходит", "пойти", "перейти", "сделать",
@@ -148,7 +157,8 @@ object MoveParser {
      * английские имена латинских букв русскими буквами плюс обычные
      * русские имена кириллических близнецов. Число — индекс столбца (a=0).
      */
-    private val FILE_WORDS = mapOf(
+    /** Доступен другим играм (шахматы/шашки) — та же озвучка столбцов. */
+    internal val FILE_WORDS = mapOf(
         "эй" to 0, "а" to 0,
         "би" to 1, "бэ" to 1, "бе" to 1, "б" to 1,
         "си" to 2, "сэ" to 2, "цэ" to 2, "вэ" to 2,
@@ -156,7 +166,11 @@ object MoveParser {
         "и" to 4, "е" to 4, "д" to 4,
         "эф" to 5, "еф" to 5,
         "джи" to 6, "же" to 6, "жэ" to 6,
-        "аш" to 7, "ха" to 7, "зэ" to 7,
+        // Столбец h: русские и латинские варианты произношения. Распознаватель
+        // выдаёт «аш», «хэ», «ха», «эйч» — или разбивает слово на «а» + «ш».
+        "аш" to 7, "ха" to 7, "хэ" to 7, "хе" to 7, "зэ" to 7,
+        "х" to 7, "ш" to 7, "эйч" to 7, "ашь" to 7, "h" to 7,
+        "ash" to 7, "aitch" to 7,
     )
 
     /**
@@ -178,9 +192,11 @@ object MoveParser {
         while (index < tokens.size) {
             val token = tokens[index]
 
-            val algebraic = ALGEBRAIC.matchEntire(token)
-            if (algebraic != null) {
-                squares += rankFileSquare(algebraic.groupValues[2][0] - '1', fileIndex(algebraic.groupValues[1][0]))
+            // Квадрат одним куском: «б2», «аш2», «хэ4». Распознаватель то
+            // ставит пробел, то нет — понимаем оба варианта.
+            val glued = gluedSquare(token)
+            if (glued != null) {
+                squares += glued
                 index++
                 continue
             }
@@ -237,6 +253,21 @@ object MoveParser {
     private fun rankFileSquare(rank: Int, file: Int): Int = rank * 8 + file
 
     /**
+     * Квадрат из слитного токена: «b2», «аш2», «хэ4». Префикс — буква или
+     * слово-имя столбца, суффикс — цифра ряда. Распознаватель то ставит
+     * пробел между ними, то нет.
+     */
+    internal fun gluedSquare(token: String): Int? {
+        val rankChar = token.lastOrNull() ?: return null
+        if (rankChar !in '1'..'8') return null
+        val prefix = token.dropLast(1)
+        val file = FILE_WORDS[prefix]
+            ?: prefix.singleOrNull()?.let { fileIndex(it).takeIf { index -> index >= 0 } }
+            ?: return null
+        return (rankChar - '1') * 8 + file
+    }
+
+    /**
      * Первые четыре накопленные цифры превращаются в два квадрата числовой
      * формы и буфер очищается от них. Цифры вне 1..8 — шум, они выбрасываются.
      */
@@ -274,11 +305,13 @@ object MoveParser {
         'а' -> 0
         'б' -> 1
         'в' -> 2
+        'ц' -> 2
         'г' -> 3
         'д' -> 4
         'е' -> 5
         'ж' -> 6
         'з' -> 7
+        'х' -> 7
         else -> -1
     }
 }

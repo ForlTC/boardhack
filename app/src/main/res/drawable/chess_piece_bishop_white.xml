@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Автор: JohnPablok (opengameart.org/content/chess-pieces-and-board-squares),
+     производная от набора Colin M.L. Burnett, CC BY-SA 3.0. -->
+<!-- Изменение: чёрные фигуры получили тёмную заливку (#292724) для читаемости
+     на светлых клетках; в оригинале это только светлый контур без заливки. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="45dp"
+    android:height="45dp"
+    android:viewportWidth="45"
+    android:viewportHeight="45">
+    <group
+        android:name="cburnett"
+        android:translateX="2.575"
+        android:translateY="3.785"
+        android:scaleX="0.11075"
+        android:scaleY="0.11075">
+        <path android:pathData="M127.51,221.82H232.3m-131,41.92H258.5M179.9,111.79v52.39M153.71,138H206.1"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+        <path android:pathData="M206.1,33.2A26.2,26.2,0,1,1,179.9,7,26.2,26.2,0,0,1,206.1,33.2Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M101.31,284.69c26.2,26.2,131,26.2,157.18,0,4.77-14.31.2-33.55-8.29-45.73a60.7,60.7,0,0,0-17.91-17.14c57.63-15.72,62.87-120.51-52.39-162.42-115.27,41.92-110,146.71-52.39,162.42-.77-.21-3.85,2.67-4.39,3.1a67.55,67.55,0,0,0-10,9.49C102.2,247.2,95.91,268.48,101.31,284.69Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+        <path android:pathData="M38.44,326.61c35.52-10.16,105.94,4.51,141.47-21,35.52,25.46,105.94,10.79,141.47,21a83,83,0,0,1,31.44,21c-7.13,10.16-17.29,10.37-31.44,5.24-35.52-10.16-105.94,4.82-141.47-10.48-35.52,15.3-105.94.31-141.47,10.48-14.19,5.13-24.34,4.93-31.44-5.24C21.19,327.24,38.44,326.61,38.44,326.61Z"
+            android:fillColor="#FFE6E6E6"
+            android:strokeColor="#FF000000"
+            android:strokeWidth="14"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

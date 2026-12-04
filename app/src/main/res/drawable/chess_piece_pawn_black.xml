@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Автор: JohnPablok (opengameart.org/content/chess-pieces-and-board-squares),
+     производная от набора Colin M.L. Burnett, CC BY-SA 3.0. -->
+<!-- Изменение: чёрные фигуры получили тёмную заливку (#292724) для читаемости
+     на светлых клетках; в оригинале это только светлый контур без заливки. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="45dp"
+    android:height="45dp"
+    android:viewportWidth="45"
+    android:viewportHeight="45">
+    <group
+        android:name="cburnett"
+        android:translateX="9.336"
+        android:translateY="11.631"
+        android:scaleX="0.11075"
+        android:scaleY="0.11075">
+        <path android:pathData="M118.86,7C97.37,7,80,23.33,80,43.49a35.13,35.13,0,0,0,7.59,21.71c-19,10.22-31.91,29.29-31.91,51.27,0,18.52,9.14,35,23.44,45.89C49.9,172,7,213,7,285.27H230.73c0-72.26-42.9-113.22-72.08-122.9,14.3-10.86,23.44-27.37,23.44-45.89,0-22-12.94-41.06-31.91-51.27a35.13,35.13,0,0,0,7.59-21.71C157.77,23.33,140.36,7,118.86,7Z"
+            android:fillColor="#FF292724"
+            android:strokeColor="#FFE6E6E6"
+            android:strokeWidth="14"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

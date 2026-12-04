@@ -177,8 +177,9 @@ fun ScreenHeader(
  * Тонкая стрелка выпадающего списка. В отличие от [Icons.Filled.ArrowDropDown]
  * это контур с острым углом 90°, а не заливка с круглыми концами.
  *
- * Стрелка нарисована всегда вниз, а поворот делается анимацией: при
- * открытии списка она плавно поворачивается по часовой стрелке на 180°.
+ * Стрелка нарисована всегда остриём вниз (список свёрнут), а поворот
+ * делается анимацией: при открытии списка она плавно поворачивается по
+ * часовой стрелке на 180° и показывает вверх.
  */
 @Composable
 fun ThinChevron(open: Boolean, modifier: Modifier = Modifier) {
@@ -198,8 +199,8 @@ fun ThinChevron(open: Boolean, modifier: Modifier = Modifier) {
             val cy = size.height / 2f
             // Полуширина равна полувысоте — острый угол 90°.
             val half = size.minDimension * 0.389f
-            val tipY = cy - half
-            val endY = cy + half
+            val tipY = cy + half
+            val endY = cy - half
             val thickness = 2.4.dp.toPx()
             // Внутренний контур ленты: сдвиг по нормали к сторонам угла.
             val shift = thickness * 0.7071f
@@ -209,9 +210,9 @@ fun ThinChevron(open: Boolean, modifier: Modifier = Modifier) {
                     moveTo(cx - half, endY)
                     lineTo(cx, tipY)
                     lineTo(cx + half, endY)
-                    lineTo(cx + half - shift, endY - shift)
-                    lineTo(cx, tipY + tipShift)
-                    lineTo(cx - half + shift, endY - shift)
+                    lineTo(cx + half - shift, endY + shift)
+                    lineTo(cx, tipY - tipShift)
+                    lineTo(cx - half + shift, endY + shift)
                     close()
                 },
                 color = color,

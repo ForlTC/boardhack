@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Собственная тёмная тема. forceDarkAllowed=false обязателен:
+        MIUI «принудительное затемнение» иначе инвертирует и фон, и текст
+        Compose, после чего светло-серый текст становится чёрным на тёмном.
+    -->
+    <style name="Theme.Ugolki" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:forceDarkAllowed">false</item>
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@color/window_background</item>
+        <item name="android:navigationBarColor">@color/window_background</item>
+    </style>
+</resources>

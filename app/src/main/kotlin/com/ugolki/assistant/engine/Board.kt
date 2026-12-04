@@ -74,7 +74,7 @@ class Board private constructor(
         clear()
         for (side in 0..1) {
             val home = rules.home(side)
-            val men = minOf(rules.menPerSide, home.size)
+            val men = minOf(rules.menCount(side), home.size)
             val man = manOf(side)
             for (i in 0 until men) squares[home[i]] = man
         }
