@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onSetLevel = viewModel::setLevel,
                             onSwitchGame = viewModel::switchGame,
-                            onBlindTap = viewModel::onBlindTap,
+                            onBlindSelect = viewModel::onBlindSelect,
                             onBlindConfirm = { viewModel.confirmBlindInput() },
                             onBlindCancel = { viewModel.cancelMove() },
                             onRepeatEngineMove = { viewModel.repeatLastEngineMove() },

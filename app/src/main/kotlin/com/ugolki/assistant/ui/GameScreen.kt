@@ -84,7 +84,7 @@ fun GameScreen(
     onNewGameForCurrent: (Seat, String?, String?) -> Unit,
     onSetLevel: (Int) -> Unit,
     onSwitchGame: (GameId) -> Unit,
-    onBlindTap: (Boolean) -> Unit,
+    onBlindSelect: (Int) -> Unit,
     onBlindConfirm: () -> Unit,
     onBlindCancel: () -> Unit,
     onRepeatEngineMove: () -> Unit,
@@ -120,7 +120,7 @@ fun GameScreen(
     if (state.isBlindMode) {
         BlindInputScreen(
             state = state,
-            onTap = onBlindTap,
+            onSelect = onBlindSelect,
             onConfirm = onBlindConfirm,
             onCancel = onBlindCancel,
             onRepeatEngineMove = onRepeatEngineMove,
@@ -453,12 +453,16 @@ private fun StatusCard(state: GameUiState) {
 /** Буквы столбцов на экране слепого ввода. */
 private val BlindFileLetters = listOf("a", "b", "c", "d", "e", "f", "g", "h")
 
-/** Полноэкранный слепой ввод: слева буква, справа цифра. */
+/**
+ * Полноэкранный слепой ввод: левая половина — буквы a…h, правая — цифры
+ * 1…8; кнопки идут снизу вверх. Половина, которая ждёт ввода, разбита на
+ * кнопки; подтверждённая показывает крупное значение и кнопок не имеет.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlindInputScreen(
     state: GameUiState,
-    onTap: (Boolean) -> Unit,
+    onSelect: (Int) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
     onRepeatEngineMove: () -> Unit,
@@ -472,25 +476,7 @@ private fun BlindInputScreen(
         BlindPhase.TO_COL, BlindPhase.TO_ROW -> "куда"
         else -> ""
     }
-    val leftActive = bs.phase == BlindPhase.FROM_COL || bs.phase == BlindPhase.TO_COL
-    val rightActive = bs.phase == BlindPhase.FROM_ROW || bs.phase == BlindPhase.TO_ROW
-
-    val leftValue = when (bs.phase) {
-        BlindPhase.FROM_COL, BlindPhase.TO_COL -> bs.currentDigit
-        BlindPhase.FROM_ROW -> bs.fromCol ?: 0
-        BlindPhase.TO_ROW -> bs.toCol ?: 0
-        else -> 0
-    }
-    val leftSaved = bs.phase == BlindPhase.FROM_ROW ||
-        bs.phase == BlindPhase.TO_ROW
-
-    // Правая половина показывает только цифру текущей координаты: в фазе
-    // TO_COL вводится буква «куда», и старая цифра «откуда» здесь не нужна.
-    val rightValue = when (bs.phase) {
-        BlindPhase.FROM_ROW, BlindPhase.TO_ROW -> bs.currentDigit
-        else -> 0
-    }
-    val rightSaved = false
+    val canConfirm = bs.isActive && bs.currentDigit > 0
 
     val viewConfiguration = LocalViewConfiguration.current
     CompositionLocalProvider(
@@ -532,28 +518,29 @@ private fun BlindInputScreen(
             ) {
                 BlindHalf(
                     label = "Буква",
-                    value = if (leftValue > 0) {
-                        BlindFileLetters.getOrElse(leftValue - 1) { "—" }
-                    } else {
-                        "—"
-                    },
-                    saved = leftSaved,
-                    active = leftActive,
-                    hint = "долгое — отмена",
-                    onClick = { onTap(true) },
+                    active = bs.sideActive(isLeft = true),
+                    selectedValue = bs.valueOnSide(isLeft = true) ?: 0,
+                    savedValue = bs.valueOnSide(isLeft = true),
+                    // Кнопки снизу вверх: последний элемент в списке — внизу.
+                    keys = BlindFileLetters.reversed(),
+                    onSelect = onSelect,
+                    onConfirm = onConfirm,
                     onLongClick = onCancel,
+                    hint = "долгое — отмена",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
                 )
                 BlindHalf(
                     label = "Цифра",
-                    value = if (rightValue > 0) rightValue.toString() else "—",
-                    saved = rightSaved,
-                    active = rightActive,
-                    hint = "долгое — повторить ход движка",
-                    onClick = { onTap(false) },
+                    active = bs.sideActive(isLeft = false),
+                    selectedValue = bs.valueOnSide(isLeft = false) ?: 0,
+                    savedValue = bs.valueOnSide(isLeft = false),
+                    keys = (1..8).map { it.toString() }.reversed(),
+                    onSelect = onSelect,
+                    onConfirm = onConfirm,
                     onLongClick = { onRepeatEngineMove() },
+                    hint = "долгое — повторить ход движка",
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -579,8 +566,6 @@ private fun BlindInputScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onCancel) { Text("Отменить") }
-                val canConfirm = (bs.phase == BlindPhase.FROM_ROW || bs.phase == BlindPhase.TO_ROW) &&
-                    bs.currentDigit > 0
                 TextButton(onClick = onConfirm, enabled = canConfirm) {
                     Text("Подтвердить")
                 }
@@ -588,8 +573,10 @@ private fun BlindInputScreen(
             }
 
             Text(
-                text = "Долгое нажатие: справа — повторить ход движка, слева — отмена. " +
-                    "Тыкнуть левой после правой — подтвердить цифру.",
+                text = "Нажимайте кнопки на активной половине — можно менять " +
+                    "выбор. Тап по подтверждённой половине (или «Подтвердить») " +
+                    "закрепляет выбор. Долгое нажатие: слева — отмена, " +
+                    "справа — повторить ход движка.",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -601,17 +588,25 @@ private fun BlindInputScreen(
     }
 }
 
-/** Одна половина слепого ввода: крупная буква или цифра. */
+/**
+ * Половина экрана слепого ввода. Активную половину занимают кнопки
+ * ([keys], снизу вверх); подтверждённая показывает крупное значение.
+ * Зажатие на любой кнопке — действие половины (отмена / повтор хода).
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BlindHalf(
     label: String,
-    value: String,
-    saved: Boolean,
     active: Boolean,
-    hint: String,
-    onClick: () -> Unit,
+    /** Выбранное сейчас на активной половине (1..8) либо 0. */
+    selectedValue: Int,
+    /** Значение подтверждённой половины (1..8) либо null, если она активна. */
+    savedValue: Int?,
+    keys: List<String>,
+    onSelect: (Int) -> Unit,
+    onConfirm: () -> Unit,
     onLongClick: () -> Unit,
+    hint: String,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -632,36 +627,95 @@ private fun BlindHalf(
                     MaterialTheme.colorScheme.outlineVariant
                 },
                 shape = RoundedCornerShape(20.dp),
-            )
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (saved && value != "—") "$value ✓" else value,
-                style = MaterialTheme.typography.displayLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = if (active) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        if (active) {
+            // Активная половина: столбик кнопок снизу вверх.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                keys.forEachIndexed { index, key ->
+                    // Номер кнопки: список задан сверху вниз, поэтому индекс
+                    // считается от конца.
+                    val value = keys.size - index
+                    val selected = selectedValue == value
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.30f)
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
+                            .combinedClickable(
+                                onClick = { onSelect(value) },
+                                onLongClick = onLongClick,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = key,
+                            style = if (selected) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.titleMedium
+                            },
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                }
+            }
+        } else {
+            // Подтверждённая половина: крупное значение и подсказка.
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp)
+                    .combinedClickable(
+                        onClick = onConfirm,
+                        onLongClick = onLongClick,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = if (savedValue != null && savedValue > 0) {
+                        val letter = BlindFileLetters.getOrElse(savedValue - 1) { "—" }
+                        if (label == "Буква") "$letter ✓" else "$savedValue ✓"
+                    } else {
+                        "—"
+                    },
+                    style = MaterialTheme.typography.displayLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }

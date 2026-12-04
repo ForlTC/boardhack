@@ -1,101 +1,99 @@
 package com.ugolki.assistant.voice
 
-import com.ugolki.assistant.game.GameSession
-import com.ugolki.assistant.game.Seat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Слепой ввод с кнопками: половина ждёт ввода — выбираем кнопку, тап по
+ * подтверждённой половине (или «Подтвердить») закрепляет выбор.
+ */
 class BlindInputStateTest {
 
     @Test
     fun testInitialState() {
         val state = BlindInputState()
         assertEquals(BlindPhase.FROM_COL, state.phase)
+        assertTrue(state.expectsLeft)
+        assertTrue(state.sideActive(isLeft = true))
+        assertTrue(state.sideActive(isLeft = false).not())
         assertNull(state.committedMove)
         assertTrue(state.isActive)
     }
 
-    /** Тапы только по ожидаемой половине, затем переход по противоположной. */
+    /** Выбор кнопками и подтверждение тапом по другой половине. */
     @Test
-    fun testFullSequenceWithCrossHalfConfirm() {
+    fun testFullMoveWithButtonSelection() {
         var state = BlindInputState()
 
-        repeat(3) { state = state.tap(true) }
+        // Буква «откуда»: d = 4.
+        state = state.select(4)
+        assertEquals(4, state.fromCol)
+        assertEquals(4, state.currentDigit)
+        // Можно передумать и нажать другую кнопку.
+        state = state.select(3)
+        assertEquals(3, state.fromCol)
         assertEquals(BlindPhase.FROM_COL, state.phase)
-        assertEquals(3, state.currentDigit)
+
+        // Подтверждение: тап по правой половине.
+        state = state.confirmDigit()
         assertEquals(3, state.fromCol)
-
-        repeat(4) { state = state.tap(false) }
         assertEquals(BlindPhase.FROM_ROW, state.phase)
-        assertEquals(4, state.currentDigit)
-        assertEquals(4, state.fromRow)
-
-        repeat(2) { state = state.tap(true) }
-        assertEquals(BlindPhase.TO_COL, state.phase)
-        assertEquals(2, state.currentDigit)
-        assertEquals(2, state.toCol)
-
-        repeat(4) { state = state.tap(false) }
-        assertEquals(BlindPhase.TO_ROW, state.phase)
-        assertEquals(4, state.currentDigit)
-        assertEquals(4, state.toRow)
-
-        // Тап по противоположной половине закрывает последнюю цифру и переходит к COMMITTED.
-        state = state.tap(true)
-        assertEquals(BlindPhase.COMMITTED, state.phase)
-
-        // fromCol=3, fromRow=4 → (4-1)*8+(3-1) = 26
-        // toCol=2, toRow=4 → (4-1)*8+(2-1) = 25
-        assertEquals(Pair(26, 25), state.committedMove)
-    }
-
-    /** Тап по чужой половине закрывает группу и сразу начинает новую. */
-    @Test
-    fun testCrossHalfTapClosesAndStartsNextGroup() {
-        var state = BlindInputState()
-        state = state.tap(true)
-        state = state.tap(true)
-        state = state.tap(true)
-        assertEquals(3, state.currentDigit)
-
-        state = state.tap(false) // закрывает fromCol=3, начинает fromRow=1
-        assertEquals(BlindPhase.FROM_ROW, state.phase)
-        assertEquals(3, state.fromCol)
-        assertEquals(1, state.currentDigit)
+        assertTrue(state.expectsLeft.not())
+        assertEquals(0, state.currentDigit)
         assertEquals(1, state.digitsSaved)
+
+        // Цифра «откуда»: 4.
+        state = state.select(4).confirmDigit()
+        assertEquals(4, state.fromRow)
+        assertEquals(BlindPhase.TO_COL, state.phase)
+
+        // Буква «куда»: b = 2.
+        state = state.select(2).confirmDigit()
+        assertEquals(2, state.toCol)
+        assertEquals(BlindPhase.TO_ROW, state.phase)
+
+        // Цифра «куда»: 4 — ход собран.
+        state = state.select(4).confirmDigit()
+        assertEquals(BlindPhase.COMMITTED, state.phase)
+        // c4 → b4: (4-1)*8+(3-1) = 26, (4-1)*8+(2-1) = 25.
+        assertEquals(Pair(26, 25), state.committedMove)
+        assertEquals(4, state.digitsSaved)
     }
 
-    /** Пустую группу нельзя перепрыгнуть тапом по другой половине. */
+    /** Пустую группу подтвердить нельзя. */
     @Test
-    fun testCrossHalfTapWithEmptyGroupIsIgnored() {
-        val state = BlindInputState()
-        assertEquals(state, state.tap(false))
-    }
-
-    @Test
-    fun testTooManyTapsResetsDigit() {
-        var state = BlindInputState()
-        repeat(9) { state = state.tap(true) }
-
+    fun testEmptyGroupCannotBeConfirmed() {
+        val state = BlindInputState().confirmDigit()
         assertEquals(BlindPhase.FROM_COL, state.phase)
         assertEquals(0, state.currentDigit)
-        assertTrue(state.error != null)
-
-        // После сброса можно считать заново.
-        state = state.tap(true)
-        assertEquals(1, state.currentDigit)
-        assertNull(state.error)
+        assertEquals(0, state.digitsSaved)
     }
 
+    /** Кнопка «Подтвердить» работает на любой активной половине. */
     @Test
-    fun testAutoCommitImmediately() {
-        var state = collectMove()
-        state = state.tap(true) // закрывает toRow=4 → COMMITTED
+    fun testConfirmButtonMovesToNextGroup() {
+        val state = BlindInputState().select(1).confirmDigit()
+        assertEquals(1, state.fromCol)
+        assertEquals(BlindPhase.FROM_ROW, state.phase)
+    }
 
-        assertEquals(BlindPhase.COMMITTED, state.phase)
-        assertEquals(Pair(26, 25), state.committedMove)
+    /** Значение вне 1..8 игнорируется. */
+    @Test
+    fun testOutOfRangeValueIgnored() {
+        val state = BlindInputState()
+        assertEquals(state, state.select(0))
+        assertEquals(state, state.select(9))
+    }
+
+    /** После COMMITTED ввод заморожен. */
+    @Test
+    fun testCommittedIsFrozen() {
+        val done = collectMove().confirmDigit()
+        assertEquals(BlindPhase.COMMITTED, done.phase)
+        assertEquals(done, done.select(2))
+        assertEquals(done, done.confirmDigit())
     }
 
     @Test
@@ -105,30 +103,36 @@ class BlindInputStateTest {
         assertEquals(BlindPhase.FROM_COL, state.phase)
         assertNull(state.committedMove)
         assertEquals(0, state.currentDigit)
+        assertNull(state.error)
     }
 
+    /** Кто на какой половине активен и что показывают подтверждённые. */
     @Test
-    fun testBlindMoveAppliedToSession() {
-        val session = GameSession(seat = Seat.WHITE)
-        val legal = session.legalMoves()
-        assertTrue(legal.isNotEmpty())
+    fun testSideState() {
+        var state = BlindInputState()
+        // FROM_COL: левая активна, правая ничего не показывает.
+        assertTrue(state.sideActive(isLeft = true))
+        assertTrue(state.sideActive(isLeft = false).not())
+        assertNull(state.valueOnSide(isLeft = false))
 
-        for (move in legal) {
-            val fromUser = Seat.WHITE.toUser(move.from)
-            val toUser = Seat.WHITE.toUser(move.to)
-            assertEquals(move.from, Seat.WHITE.toEngine(fromUser))
-            assertEquals(move.to, Seat.WHITE.toEngine(toUser))
-        }
+        state = state.select(3).confirmDigit()
+        // FROM_ROW: правая активна, левая показывает «c».
+        assertTrue(state.sideActive(isLeft = true).not())
+        assertTrue(state.sideActive(isLeft = false))
+        assertEquals(3, state.valueOnSide(isLeft = true))
+
+        state = state.select(4).confirmDigit()
+        // TO_COL: левая активна, правая показывает цифру «откуда».
+        assertTrue(state.sideActive(isLeft = true))
+        assertTrue(state.sideActive(isLeft = false).not())
+        assertEquals(4, state.valueOnSide(isLeft = false))
     }
 
     /** c4 → b4: левая 3, правая 4, левая 2, правая 4. */
-    private fun collectMove(): BlindInputState {
-        var state = BlindInputState()
-        repeat(3) { state = state.tap(true) }
-        repeat(4) { state = state.tap(false) }
-        repeat(2) { state = state.tap(true) }
-        repeat(4) { state = state.tap(false) }
-        assertEquals(BlindPhase.TO_ROW, state.phase)
-        return state
-    }
+    private fun collectMove(): BlindInputState =
+        BlindInputState()
+            .select(3).confirmDigit()
+            .select(4).confirmDigit()
+            .select(2).confirmDigit()
+            .select(4)
 }

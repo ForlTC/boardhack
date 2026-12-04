@@ -1090,72 +1090,58 @@ class GameViewModel(
         }
     }
 
-    fun onBlindTap(isLeft: Boolean) {
+    /**
+     * Нажатие кнопки на активной половине слепого ввода: выбирает букву
+     * (1..8 → a..h) или цифру, которую тут же произносит приложение.
+     * Повторные нажатия меняют выбор, пока половина не подтверждена.
+     */
+    fun onBlindSelect(value: Int) {
         val current = _state.value
         if (!current.canUseBlindInput) return
 
         val before = current.blindState
-        val updated = before.tap(isLeft)
-        if (updated == before) {
-            // Пустую группу нельзя перепрыгнуть чужой половиной.
-            speechSynthesizer?.vibrateShort()
-            return
-        }
-        _state.update { it.copy(blindState = updated, message = updated.error) }
-
-        if (updated.error != null) {
-            // Сброс группы (больше восьми тапов) — двойной сигнал.
-            speechSynthesizer?.vibrateDouble()
-        } else {
-            // Короткий сигнал на каждый принятый тап по букве/цифре.
-            speechSynthesizer?.vibrateShort()
-        }
-
-        if (updated.phase == BlindPhase.ERROR) {
-            // Автомат заморожен в ERROR: сбрасываем ввод, сообщение остаётся
-            // на экране, ввод сразу активен.
-            _state.update { it.copy(blindState = newBlindState()) }
-            return
-        }
-
-        // Переход «откуда» → «куда»: слово, потом первая буква тапа.
-        if (before.phase == BlindPhase.FROM_ROW && updated.phase == BlindPhase.TO_COL) {
-            speakNow("Куда")
-        }
-        // Буква/цифра этого тапа прерывает предыдущую озвучку, чтобы не
+        val updated = before.select(value)
+        if (updated == before) return
+        _state.update { it.copy(blindState = updated, message = null) }
+        speechSynthesizer?.vibrateShort()
+        // Буква/цифра этой кнопки прерывает предыдущую озвучку, чтобы не
         // отставать от экрана.
-        tapName(updated)?.let { name ->
-            if (updated.phase == BlindPhase.TO_COL && before.phase == BlindPhase.FROM_ROW) {
-                enqueueSpeech(name)
-            } else {
-                speakNow(name)
-            }
-        }
-
-        when (updated.phase) {
-            BlindPhase.COMMITTED -> applyBlindMove(updated.committedMove!!)
-            else -> Unit
-        }
+        tapName(updated)?.let { name -> speakNow(name) }
     }
 
     /**
-     * Подтверждение цифры (вызывается из UI-кнопки «Подтвердить»):
-     * фиксирует текущую цифру и переходит к следующей группе.
+     * Подтверждение выбранного: тап по подтверждённой половине, кнопка
+     * «Подтвердить» или клавиша наушников. Фиксирует текущую группу и
+     * переходит к следующей; после цифры «куда» ход применяется.
      */
     fun confirmBlindInput(): Boolean {
         val current = _state.value
         if (!current.isBlindMode) return false
         if (current.blindState.phase == BlindPhase.COMMITTED) return true
-        // Подтверждаем цифру: тапаем по противоположной половине, чтобы
-        // сохранить текущую цифру и перейти к следующей группе.
-        val bs = current.blindState
-        val updated = bs.tap(isLeft = !bs.expectsLeft)
-        if (updated != bs) {
-            _state.update { it.copy(blindState = updated) }
-            when (updated.phase) {
-                BlindPhase.COMMITTED -> applyBlindMove(updated.committedMove!!)
-                else -> Unit
-            }
+        val before = current.blindState
+        val updated = before.confirmDigit()
+        if (updated == before) {
+            // Группа пуста — подтверждать нечего.
+            speechSynthesizer?.vibrateShort()
+            return true
+        }
+        _state.update { it.copy(blindState = updated, message = updated.error) }
+
+        if (updated.phase == BlindPhase.ERROR) {
+            // Автомат заморожен в ERROR: сбрасываем ввод, сообщение остаётся
+            // на экране, ввод сразу активен.
+            _state.update { it.copy(blindState = newBlindState()) }
+            speechSynthesizer?.vibrateDouble()
+            return true
+        }
+        speechSynthesizer?.vibrateShort()
+        // Переход «откуда» → «куда».
+        if (before.phase == BlindPhase.FROM_ROW && updated.phase == BlindPhase.TO_COL) {
+            speakNow(_state.value.phrases.askTo)
+        }
+        when (updated.phase) {
+            BlindPhase.COMMITTED -> applyBlindMove(updated.committedMove!!)
+            else -> Unit
         }
         return true
     }

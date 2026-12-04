@@ -1,28 +1,26 @@
 package com.ugolki.assistant.voice
 
 /**
- * Состояние «слепого» ввода тапами: две полноразмерные половины экрана.
+ * Состояние «слепого» ввода: экран разделён на две половины, каждая — на
+ * восемь кнопок (слева буквы a–h, справа цифры 1–8, снизу вверх).
  *
- * Левая половина — буква (столбец a–h), правая — цифра (ряд 1–8).
  * Ход = четыре группы: буква-откуда, цифра-откуда, буква-куда, цифра-куда.
  *
  * Правила:
- *  - тап по ожидаемой половине увеличивает счётчик текущей группы;
- *  - тап по другой половине фиксирует текущую группу и сразу начинает
- *    новую (этот же тап считается её первым тапом), если группа не пуста;
- *  - пустую группу нельзя «перепрыгнуть» тапом по чужой половине;
- *  - `confirmDigit()` фиксирует текущую группу без нового тапа — так
- *    работают кнопка громкости вниз и таймер;
- *  - после цифры «куда» ход подтверждается вручную и сразу
- *    применяется;
- *  - больше 8 тапов — группа сбрасывается;
- *  - сброс всего ввода — `reset()`.
+ *  - половина, которая ждёт ввода, разбита на кнопки; нажатие кнопки
+ *    выбирает букву/цифру (её же произносит приложение);
+ *  - кнопку можно менять, пока половина не подтверждена;
+ *  - тап по подтверждённой половине (или кнопка «Подтвердить») фиксирует
+ *    выбранное и переводит ход дальше; пустую группу так перепрыгнуть
+ *    нельзя;
+ *  - после цифры «куда» ход применяется сразу;
+ *  - зажатие на левой половине — отмена, на правой — повторить ход движка.
  *
  * Время в автомате не участвует: подтверждение всегда ручное.
  */
 object BlindInputConfig {
-    /** Максимальное количество тапов в одной группе. */
-    const val MAX_TAPS_PER_DIGIT = 8
+    /** Максимальная координата: восемь кнопок в каждой половине. */
+    const val MAX_DIGIT = 8
 }
 
 enum class BlindPhase {
@@ -30,7 +28,7 @@ enum class BlindPhase {
 }
 
 /**
- * Чисто-JVM автомат: на вход — тап (левая/правая половина), на выход —
+ * Чисто-JVM автомат: на вход — выбор кнопки или подтверждение, на выход —
  * новое состояние. Не зависит от Android.
  */
 data class BlindInputState(
@@ -63,7 +61,7 @@ data class BlindInputState(
             BlindPhase.ERROR,
         )
 
-    /** На какой стороне ожидается следующий тап для текущей фазы. */
+    /** На какой стороне ожидается ввод в текущей фазе. */
     val expectsLeft: Boolean
         get() = when (phase) {
             BlindPhase.FROM_COL, BlindPhase.TO_COL -> true
@@ -72,31 +70,44 @@ data class BlindInputState(
         }
 
     /**
-     * Регистрирует тап на левой (isLeft=true) или правой половине.
-     * Тап по той же половине увеличивает счётчик текущей цифры;
-     * тап по другой половине фиксирует цифру и переходит к следующей группе.
-     * Пустую группу нельзя «перепрыгнуть».
+     * Значение половины: выбранное сейчас на активной (0 — ещё ничего),
+     * подтверждённое — у соседней. В фазе «откуда» соседняя пуста.
      */
-    fun tap(
-        isLeft: Boolean,
-    ): BlindInputState {
+    fun valueOnSide(isLeft: Boolean): Int? = when (phase) {
+        BlindPhase.FROM_COL ->
+            if (isLeft) currentDigit.takeIf { it > 0 } else null
+        BlindPhase.FROM_ROW ->
+            if (isLeft) fromCol else currentDigit.takeIf { it > 0 }
+        BlindPhase.TO_COL ->
+            if (isLeft) currentDigit.takeIf { it > 0 } else fromRow
+        BlindPhase.TO_ROW ->
+            if (isLeft) toCol else currentDigit.takeIf { it > 0 }
+        else -> null
+    }
+
+    /** Половина ждёт ввода: на ней кнопки букв или цифр. */
+    fun sideActive(isLeft: Boolean): Boolean = isActive &&
+        ((phase == BlindPhase.FROM_COL || phase == BlindPhase.TO_COL) == isLeft)
+
+    /**
+     * Нажатие кнопки на активной половине: выбирает букву или цифру.
+     * Повторные нажатия меняют выбор, пока группа не закрыта.
+     */
+    fun select(value: Int): BlindInputState {
         if (!isActive) return this
+        if (value !in 1..BlindInputConfig.MAX_DIGIT) return this
+        return setDigit(value)
+    }
 
-        if (isLeft == expectsLeft) {
-            val newCount = currentDigit + 1
-            if (newCount > BlindInputConfig.MAX_TAPS_PER_DIGIT) {
-                return copy(
-                    currentDigit = 0,
-                    error = "Больше восьми тапов — цифра сброшена, считайте заново.",
-                )
-            }
-            return setDigit(newCount)
-        }
-
-        // Тап по другой половине: пустую группу пропустить нельзя.
+    /**
+     * Подтверждение текущей группы: тап по другой половине, кнопка
+     * «Подтвердить» или клавиша наушников. Пустую группу подтвердить
+     * нельзя — ввод продолжаем с той же половины.
+     */
+    fun confirmDigit(): BlindInputState {
+        if (!isActive) return this
         if (currentDigit == 0) return this
-
-        return saveCurrentDigit().advancePhase().setDigit(1)
+        return saveCurrentDigit().advancePhase()
     }
 
     /** Полный сброс состояния. */
@@ -126,11 +137,11 @@ data class BlindInputState(
         else -> this
     }
 
-    private fun setDigit(count: Int): BlindInputState = when (phase) {
-        BlindPhase.FROM_COL -> copy(fromCol = count, currentDigit = count, error = null)
-        BlindPhase.FROM_ROW -> copy(fromRow = count, currentDigit = count, error = null)
-        BlindPhase.TO_COL -> copy(toCol = count, currentDigit = count, error = null)
-        BlindPhase.TO_ROW -> copy(toRow = count, currentDigit = count, error = null)
+    private fun setDigit(value: Int): BlindInputState = when (phase) {
+        BlindPhase.FROM_COL -> copy(fromCol = value, currentDigit = value, error = null)
+        BlindPhase.FROM_ROW -> copy(fromRow = value, currentDigit = value, error = null)
+        BlindPhase.TO_COL -> copy(toCol = value, currentDigit = value, error = null)
+        BlindPhase.TO_ROW -> copy(toRow = value, currentDigit = value, error = null)
         else -> this
     }
 }
