@@ -62,7 +62,7 @@ object DraughtsVariants {
         "frysk",
     )
 
-    /** Русские имена вариантов для диалога новой игры и редактора. */
+    /** Имена вариантов для диалога новой игры и редактора. */
     val DISPLAY = mapOf(
         "russian" to "Русские (8×8)",
         "brazilian" to "Бразильские (8×8)",
@@ -73,6 +73,25 @@ object DraughtsVariants {
         "breakthrough" to "Прорыв (10×10)",
         "frysk" to "Фриск! (10×10)",
     )
+
+    private val DISPLAY_EN = mapOf(
+        "russian" to "Russian (8×8)",
+        "brazilian" to "Brazilian (8×8)",
+        "english" to "English (8×8)",
+        "standard" to "International (10×10)",
+        "frisian" to "Frisian (10×10)",
+        "antidraughts" to "Antidraughts (10×10)",
+        "breakthrough" to "Breakthrough (10×10)",
+        "frysk" to "Frysk! (10×10)",
+    )
+
+    /** Имя варианта на языке интерфейса. */
+    fun displayName(id: String, language: com.ugolki.assistant.i18n.AppLanguage): String =
+        if (language == com.ugolki.assistant.i18n.AppLanguage.EN) {
+            DISPLAY_EN[id] ?: id
+        } else {
+            DISPLAY[id] ?: id
+        }
 
     const val DEFAULT = "russian"
 

@@ -51,9 +51,14 @@ fun MicIcon(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val s = LocalStrings.current
     VoiceToggleButton(
         on = enabled,
-        contentDescription = if (enabled) "Выключить микрофон" else "Включить микрофон",
+        contentDescription = if (enabled) {
+            s.t("Выключить микрофон", "Turn off microphone")
+        } else {
+            s.t("Включить микрофон", "Turn on microphone")
+        },
         onTint = if (listening) MaterialTheme.colorScheme.primary else Color.White,
         onClick = onClick,
     ) {
@@ -76,9 +81,14 @@ fun SpeakerIcon(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val s = LocalStrings.current
     VoiceToggleButton(
         on = enabled,
-        contentDescription = if (enabled) "Выключить озвучку" else "Включить озвучку",
+        contentDescription = if (enabled) {
+            s.t("Выключить озвучку", "Turn off speech")
+        } else {
+            s.t("Включить озвучку", "Turn on speech")
+        },
         onTint = Color.White,
         onClick = onClick,
     ) {
@@ -94,9 +104,10 @@ fun SpeakerIcon(
 /** Кнопка запуска слепого ввода: две вертикальные полосы, как на образце. */
 @Composable
 fun BlindInputIcon(onClick: () -> Unit) {
+    val s = LocalStrings.current
     VoiceToggleButton(
         on = true,
-        contentDescription = "Слепой ввод",
+        contentDescription = s.t("Невидимый ввод", "Invisible input"),
         onTint = Color.White,
         onClick = onClick,
     ) {
@@ -229,6 +240,7 @@ fun GameSwitchRow(
     onSelect: (GameId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val s = LocalStrings.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -236,7 +248,11 @@ fun GameSwitchRow(
         items.forEach { item ->
             val isSelected = item.id == selected
             val available = item.available
-            val label = if (available) item.displayName else "${item.displayName} (скоро)"
+            val label = if (available) {
+                item.displayName
+            } else {
+                s.t("${item.displayName} (скоро)", "${item.displayName} (soon)")
+            }
             // Название умещается целиком: узкие отступы, одна строка, размер
             // текста как у обычной кнопки Material.
             val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)

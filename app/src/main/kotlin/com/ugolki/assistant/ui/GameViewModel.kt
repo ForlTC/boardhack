@@ -29,16 +29,25 @@ import com.ugolki.assistant.games.core.VoiceMoveResolution
 import com.ugolki.assistant.games.corners.CornersEngineAdapter
 import com.ugolki.assistant.games.corners.CornersPlugin
 import com.ugolki.assistant.games.draughts.DraughtsPlugin
+import com.ugolki.assistant.BuildConfig
 import com.ugolki.assistant.games.draughts.DraughtsPythonBridge
+import com.ugolki.assistant.update.GithubUpdateChecker
+import com.ugolki.assistant.update.UpdateNotifier
+import com.ugolki.assistant.i18n.AppLanguage
+import com.ugolki.assistant.i18n.AppStrings
 import com.ugolki.assistant.voice.BlindInputState
 import com.ugolki.assistant.voice.BlindPhase
 import com.ugolki.assistant.voice.SpeechPhrases
 import com.ugolki.assistant.voice.SpeechSynthesizer
 import com.ugolki.assistant.voice.VoiceCommandExpander
 import com.ugolki.assistant.voice.VoiceCommandMatcher
+import com.ugolki.assistant.voice.VoiceError
+import com.ugolki.assistant.voice.VoiceRecognition
 import com.ugolki.assistant.voice.VoiceRecognizer
+import com.ugolki.assistant.voice.VoiceDefaults
+import com.ugolki.assistant.voice.VoiceServiceController
+import com.ugolki.assistant.voice.VoiceSession
 import java.io.File
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -81,11 +90,14 @@ class GameViewModel(
 
     constructor(context: Context, engine: EnginePort) : this(engine, GameRepository(context))
 
-    class Factory(private val context: Context) : androidx.lifecycle.ViewModelProvider.Factory {
+    class Factory(
+        private val context: Context,
+        private val initialLanguage: AppLanguage =
+            AppLanguage.fromSystemTag(java.util.Locale.getDefault().language),
+    ) : androidx.lifecycle.ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
             val plugins = listOf(
-                CornersPlugin(CornersEngineAdapter(UgolkiMoveEngine())),
                 ChessPlugin(
                     StockfishService(
                         binaryPath = File(
@@ -95,8 +107,12 @@ class GameViewModel(
                     ),
                 ),
                 DraughtsPlugin(DraughtsPythonBridge()),
+                CornersPlugin(CornersEngineAdapter(UgolkiMoveEngine())),
             )
-            return GameViewModel(plugins, GameRepository(context)) as T
+            val viewModel = GameViewModel(plugins, GameRepository(context))
+            // Язык ставим до первого кадра, чтобы не мигал русский экран.
+            viewModel.applyInitialLanguage(initialLanguage)
+            return viewModel as T
         }
     }
 
@@ -119,6 +135,12 @@ class GameViewModel(
     private val speechQueue = ArrayDeque<SpeechItem>()
     private var isSpeaking = false
     private var speechGeneration = 0
+    private var activeSpeechDone: (() -> Unit)? = null
+    private var speechWatchdogJob: Job? = null
+
+    private var listeningRetryJob: Job? = null
+    private var listenWatchdogJob: Job? = null
+    private var voiceErrorBackoffMs = 400L
 
     private var rateSaveJob: Job? = null
     private var volumeSaveJob: Job? = null
@@ -128,8 +150,20 @@ class GameViewModel(
     // Голосовые зависимости (устанавливаются из MainActivity).
     var speechSynthesizer: SpeechSynthesizer? = null
     var voiceRecognizer: VoiceRecognizer? = null
+    var voiceService: VoiceServiceController? = null
+
+    /** Контекст для уведомлений об обновлении; ставит MainActivity. */
+    var updateContext: Context? = null
+    private var updateCheckJob: Job? = null
+
+    private companion object {
+        const val UPDATE_CHECK_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    }
 
     init {
+        viewModelScope.launch {
+            VoiceSession.stopRequests.collect { setVoiceEnabled(false) }
+        }
         if (gameRepository == null) {
             startSearch()
         } else {
@@ -174,9 +208,7 @@ class GameViewModel(
         val previous = _state.value
         stopListening()
         cancelSearch()
-        speechQueue.clear()
-        speechGeneration++
-        isSpeaking = false
+        resetSpeech()
         if (save) {
             // Сохраняем партию, которую покидаем (до смены плагина).
             saveGameState()
@@ -195,6 +227,7 @@ class GameViewModel(
         val level = gameRepository?.loadGameLevel(gameId) ?: ChessLevels.DEFAULT_LEVEL
         timeBudgetMs = gameRepository?.loadGameTimeBudgetMs(gameId) ?: 1500L
         plugin.configureLevel(level)
+        plugin.configureLanguage(_state.value.language)
         // Происхождение партии берём из сохранения: пункт «как сейчас (из
         // редактора)» зависит только от того, откуда взята текущая партия.
         editorStartConfig = saved?.takeIf { it.fromEditor }?.let { state ->
@@ -205,7 +238,7 @@ class GameViewModel(
                 startFen = state.startFen,
             )
         }
-        _state.value = snapshotState(session)
+        _state.value = snapshotState(session, previous)
             .copyGeneralSettingsFrom(previous)
             .copy(
                 level = level,
@@ -215,6 +248,7 @@ class GameViewModel(
         if (save) {
             gameRepository?.saveLastGame(gameId)
         }
+        updateVoiceService()
     }
 
     /** Уровень сложности текущей игры (шахматы, шашки); сохраняется отдельно на игру. */
@@ -240,7 +274,17 @@ class GameViewModel(
     /** Включает/выключает голосовой ввод. */
     fun setVoiceEnabled(enabled: Boolean) {
         _state.update { it.copy(voiceEnabled = enabled) }
+        // Сначала foreground-priority и доступ к микрофону, затем распознаватель.
+        updateVoiceService()
         if (enabled) ensureListening() else stopListening()
+    }
+
+    /** Возврат активности на экран: восстанавливаем сервис, микрофон и TTS. */
+    fun onAppForegrounded() {
+        updateVoiceService()
+        if (_state.value.voiceEnabled) ensureListening()
+        pumpSpeech()
+        maybeCheckForUpdates()
     }
 
     /** Переключает голосовой ввод. */
@@ -252,6 +296,7 @@ class GameViewModel(
     fun setInputMode(mode: InputMode) {
         _state.update { it.copy(inputMode = mode, isBlindMode = false) }
         stopListening()
+        updateVoiceService()
         gameRepository?.let { repo ->
             viewModelScope.launch { repo.saveInputMode(mode) }
         }
@@ -320,6 +365,14 @@ class GameViewModel(
      * Микрофон и кнопка динамика при перезаходе всегда выключены — их
      * включает пользователь. Восстанавливаются только «долгие» настройки.
      */
+    /**
+     * Ставит язык до первого кадра (из MainActivity). Не трогает реплики и
+     * команды: их применит [applyLoadedSettings] после чтения настроек.
+     */
+    fun applyInitialLanguage(language: AppLanguage) {
+        _state.update { it.copy(language = language, games = GameMenu.items(language)) }
+    }
+
     fun applyLoadedSettings(
         inputMode: InputMode,
         speakWithoutHeadset: Boolean,
@@ -328,6 +381,8 @@ class GameViewModel(
         voiceCancelCommand: String,
         voiceRepeatCommand: String,
         phrases: SpeechPhrases,
+        language: AppLanguage = AppLanguage.RU,
+        updateChecksEnabled: Boolean = true,
     ) {
         speechSynthesizer?.speechRate = ttsSpeechRate
         speechSynthesizer?.volume = ttsVolume
@@ -341,8 +396,60 @@ class GameViewModel(
                 voiceCancelCommand = voiceCancelCommand,
                 voiceRepeatCommand = voiceRepeatCommand,
                 phrases = phrases,
+                language = language,
+                updateChecksEnabled = updateChecksEnabled,
+                games = GameMenu.items(language),
             )
         }
+        applyLanguageToDependencies(language)
+    }
+
+    /**
+     * Переключает язык интерфейса и голоса. Нетронутые реплики и команды
+     * заменяются переводом значений по умолчанию, изменённые вручную
+     * остаются как есть.
+     */
+    fun setLanguage(language: AppLanguage) {
+        val current = _state.value
+        if (current.language == language) return
+        val oldPhrases = SpeechPhrases.defaults(current.language)
+        val newPhrases = SpeechPhrases.defaults(language)
+        val phrases = if (current.phrases == oldPhrases) newPhrases else current.phrases
+        val cancel = if (current.voiceCancelCommand == VoiceDefaults.cancelCommand(current.language)) {
+            VoiceDefaults.cancelCommand(language)
+        } else {
+            current.voiceCancelCommand
+        }
+        val repeat = if (current.voiceRepeatCommand == VoiceDefaults.repeatCommand(current.language)) {
+            VoiceDefaults.repeatCommand(language)
+        } else {
+            current.voiceRepeatCommand
+        }
+        _state.update {
+            it.copy(
+                language = language,
+                games = GameMenu.items(language),
+                phrases = phrases,
+                voiceCancelCommand = cancel,
+                voiceRepeatCommand = repeat,
+            )
+        }
+        applyLanguageToDependencies(language)
+        gameRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.saveLanguage(language)
+                repo.saveVoicePhrases(phrases)
+                repo.saveVoiceCancelCommand(cancel)
+                repo.saveVoiceRepeatCommand(repeat)
+            }
+        }
+    }
+
+    /** Передаёт язык распознавателю, синтезатору и текущему плагину. */
+    private fun applyLanguageToDependencies(language: AppLanguage) {
+        voiceRecognizer?.setLanguage(language)
+        speechSynthesizer?.setLanguage(language)
+        plugin.configureLanguage(language)
     }
 
     /**
@@ -353,7 +460,7 @@ class GameViewModel(
     fun toggleTts() {
         val current = _state.value
         if (!current.ttsEnabled && !canSpeakWhenEnabled()) {
-            setMessage("Подключите наушники")
+            setMessage(s.t("Подключите наушники", "Connect headphones"))
             return
         }
         setTtsEnabled(!current.ttsEnabled)
@@ -381,13 +488,60 @@ class GameViewModel(
         }
     }
 
+    /** Настройка проверки обновлений; сохраняется и при включении сразу проверяет. */
+    fun setUpdateChecksEnabled(enabled: Boolean) {
+        _state.update { it.copy(updateChecksEnabled = enabled) }
+        gameRepository?.let { repo ->
+            viewModelScope.launch { repo.saveUpdateChecksEnabled(enabled) }
+        }
+        if (enabled) maybeCheckForUpdates()
+    }
+
+    /** Закрывает внутренний диалог обновления (fallback без уведомлений). */
+    fun dismissPendingUpdate() {
+        _state.update { it.copy(pendingUpdate = null) }
+    }
+
+    /**
+     * Не чаще раза в сутки и только при включённом интернете: запрос к
+     * последнему стабильному релизу. Найденное обновление показывается
+     * уведомлением, а если уведомления запрещены — диалогом в приложении.
+     */
+    fun maybeCheckForUpdates() {
+        val repo = gameRepository ?: return
+        val context = updateContext ?: return
+        if (updateCheckJob?.isActive == true) return
+        updateCheckJob = viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            if (!repo.loadUpdateChecksEnabled()) return@launch
+            val lastCheck = repo.loadLastUpdateCheckAt()
+            if (lastCheck > 0 && now - lastCheck < UPDATE_CHECK_INTERVAL_MS) return@launch
+            repo.saveLastUpdateCheckAt(now)
+            if (!repo.isInternetAvailable()) return@launch
+
+            val update = GithubUpdateChecker(
+                repo = BuildConfig.UPDATE_REPO,
+                currentVersion = BuildConfig.VERSION_NAME,
+                endpointOverride = BuildConfig.UPDATE_API_URL,
+            ).fetchLatestIfNewer() ?: return@launch
+
+            if (update.tagName == repo.loadLastNotifiedUpdateTag()) return@launch
+            repo.saveLastNotifiedUpdateTag(update.tagName)
+            if (UpdateNotifier.canPostNotifications(context)) {
+                UpdateNotifier.show(context, update, _state.value.language)
+            } else {
+                _state.update { it.copy(pendingUpdate = update) }
+            }
+        }
+    }
+
     fun onInputChange(text: String) {
         _state.update { it.copy(input = text, message = null) }
     }
 
     fun onSubmitInput() {
         if (_state.value.status != ONGOING) {
-            setMessage("Партия закончена")
+            setMessage(s.t("Партия закончена", "Game over"))
             return
         }
 
@@ -405,14 +559,14 @@ class GameViewModel(
         when (result) {
             is SessionApplyResult.Applied -> afterManualMove()
             SessionApplyResult.Illegal -> {
-                setMessage("Так ходить нельзя")
+                setMessage(s.t("Так ходить нельзя", "That move is not allowed"))
                 speakMoveImpossible()
             }
             SessionApplyResult.NotYourPiece -> {
                 setMessage(notYourPieceMessage())
                 speakToHeadset(notYourPieceMessage())
             }
-            SessionApplyResult.GameOver -> setMessage("Партия закончена")
+            SessionApplyResult.GameOver -> setMessage(s.t("Партия закончена", "Game over"))
         }
     }
 
@@ -442,12 +596,9 @@ class GameViewModel(
         val generation = speechGeneration
         speechQueue.clear()
         isSpeaking = true
-        synth.speak(text) {
-            if (generation != speechGeneration) return@speak
-            isSpeaking = false
-            if (speechQueue.isEmpty()) onDone?.invoke()
-            pumpSpeech()
-        }
+        activeSpeechDone = onDone
+        armSpeechWatchdog(generation, text)
+        synth.speak(text) { completeSpeech(generation) }
     }
 
     /** Запускает следующую фразу очереди, если сейчас ничего не говорится. */
@@ -460,13 +611,54 @@ class GameViewModel(
         }
         val item = speechQueue.removeFirstOrNull() ?: return
         isSpeaking = true
+        activeSpeechDone = item.onDone
         val generation = speechGeneration
-        synth.speak(item.text) {
-            if (generation != speechGeneration) return@speak
-            isSpeaking = false
-            if (speechQueue.isEmpty()) item.onDone?.invoke()
-            pumpSpeech()
+        armSpeechWatchdog(generation, item.text)
+        synth.speak(item.text) { completeSpeech(generation) }
+    }
+
+    /**
+     * Завершает активную фразу и продвигает очередь ровно один раз.
+     * Вызывается с главного потока (SpeechOutput маршалирует колбэки TTS).
+     */
+    private fun completeSpeech(generation: Int) {
+        if (generation != speechGeneration) return
+        speechWatchdogJob?.cancel()
+        speechWatchdogJob = null
+        isSpeaking = false
+        val done = activeSpeechDone
+        activeSpeechDone = null
+        if (speechQueue.isEmpty()) {
+            if (done != null) done.invoke() else ensureListening()
+            // TTS отпускает аудиофокус не мгновенно, а сервис распознавания
+            // мог отвалиться, пока мы говорили. Один короткий повтор
+            // гарантирует, что микрофон вернётся, даже если первый
+            // startListening не сработал.
+            scheduleListeningRetry(400L)
         }
+        pumpSpeech()
+    }
+
+    /** Если TTS не вызвал колбэк, очередь всё равно продолжает работу. */
+    private fun armSpeechWatchdog(generation: Int, text: String) {
+        speechWatchdogJob?.cancel()
+        val timeoutMs = (text.length * 160L + 8_000L).coerceIn(10_000L, 30_000L)
+        speechWatchdogJob = viewModelScope.launch {
+            delay(timeoutMs)
+            if (generation != speechGeneration || !isSpeaking) return@launch
+            // Инвалидируем поздний колбэк TTS и завершаем фразу сами.
+            speechGeneration++
+            completeSpeech(speechGeneration)
+        }
+    }
+
+    private fun resetSpeech() {
+        speechQueue.clear()
+        speechGeneration++
+        isSpeaking = false
+        activeSpeechDone = null
+        speechWatchdogJob?.cancel()
+        speechWatchdogJob = null
     }
 
     private fun canSpeak(): Boolean {
@@ -515,7 +707,7 @@ class GameViewModel(
 
     /** Сообщает голосом, что ход невозможен. */
     private fun speakMoveImpossible() {
-        speakNow("Этот ход невозможен.")
+        speakNow(s.t("Этот ход невозможен.", "That move is not possible."))
     }
 
     // ── Вспомогательное ─────────────────────────────────────────
@@ -556,7 +748,7 @@ class GameViewModel(
             if (version != positionVersion) return@launch
 
             if (result == null) {
-                _state.update { it.copy(isThinking = false, message = "Не удалось найти ход") }
+                _state.update { it.copy(isThinking = false, message = s.t("Не удалось найти ход", "Could not find a move")) }
                 return@launch
             }
 
@@ -567,13 +759,9 @@ class GameViewModel(
                 return@launch
             }
 
-            // На низких уровнях шахмат иногда выбираем случайный ход вместо
-            // лучшего, чтобы разница между уровнями была реально заметна.
-            val finalMove = if (plugin is ChessPlugin && Random.nextDouble() < ChessLevels.randomMoveChanceFor(_state.value.level)) {
-                session.legalMoves().randomOrNull() ?: move
-            } else {
-                move
-            }
+            // Ход применяется ровно тот, который вернул Stockfish: случайных
+            // подмен нет, сила уровня задаётся Skill Level движка.
+            val finalMove = move
 
             when (session.apply(finalMove)) {
                 is SessionApplyResult.Applied -> {
@@ -604,7 +792,7 @@ class GameViewModel(
                     _state.update {
                         it.copy(
                             isThinking = false,
-                            message = "Не удалось применить ход движка",
+                            message = s.t("Не удалось применить ход движка", "Could not apply the engine move"),
                         )
                     }
                 }
@@ -759,9 +947,7 @@ class GameViewModel(
     private fun restartSession(config: GameStartConfig, fromEditor: Boolean = false) {
         stopListening()
         cancelSearch()
-        speechQueue.clear()
-        speechGeneration++
-        isSpeaking = false
+        resetSpeech()
         session = plugin.startSession(config)
         editorStartConfig = if (fromEditor) config else null
         _state.value = snapshotState(session, _state.value).copy(
@@ -770,6 +956,7 @@ class GameViewModel(
             blindState = newBlindState(),
             editorStartConfig = editorStartConfig,
         )
+        updateVoiceService()
         saveGameState()
         startSearch()
     }
@@ -779,7 +966,8 @@ class GameViewModel(
      * Партию и её историю не трогает.
      */
     fun resetSettingsToDefaults() {
-        val defaults = SpeechPhrases()
+        val language = _state.value.language
+        val defaults = SpeechPhrases.defaults(language)
         speechSynthesizer?.speechRate = 1.0f
         speechSynthesizer?.volume = 0.7f
         speechSynthesizer?.speakWithoutHeadset = false
@@ -789,15 +977,17 @@ class GameViewModel(
                 speakWithoutHeadset = false,
                 ttsSpeechRate = 1.0f,
                 ttsVolume = 0.7f,
-                voiceCancelCommand = "нет стоп",
-                voiceRepeatCommand = "ещё раз",
+                voiceCancelCommand = VoiceDefaults.cancelCommand(language),
+                voiceRepeatCommand = VoiceDefaults.repeatCommand(language),
                 phrases = defaults,
                 timeBudgetSeconds = 1.5f,
                 ttsEnabled = false,
+                updateChecksEnabled = true,
             )
         }
         timeBudgetMs = 1500L
         stopListening()
+        updateVoiceService()
         val gameId = plugin.id
         gameRepository?.let { repo ->
             viewModelScope.launch {
@@ -805,9 +995,10 @@ class GameViewModel(
                 repo.saveSpeakWithoutHeadset(false)
                 repo.saveTtsSpeechRate(1.0f)
                 repo.saveTtsVolume(0.7f)
-                repo.saveVoiceCancelCommand("нет стоп")
-                repo.saveVoiceRepeatCommand("ещё раз")
+                repo.saveVoiceCancelCommand(VoiceDefaults.cancelCommand(language))
+                repo.saveVoiceRepeatCommand(VoiceDefaults.repeatCommand(language))
                 repo.saveVoicePhrases(defaults)
+                repo.saveUpdateChecksEnabled(true)
                 repo.saveGameTimeBudgetMs(gameId, 1500L)
                 repo.saveGameLevel(gameId, ChessLevels.DEFAULT_LEVEL)
             }
@@ -818,9 +1009,11 @@ class GameViewModel(
 
     override fun onCleared() {
         cancelSearch()
-        speechQueue.clear()
-        speechGeneration++
-        voiceRecognizer?.cancel()
+        resetSpeech()
+        listeningRetryJob?.cancel()
+        cancelListenWatchdog()
+        voiceRecognizer?.destroy()
+        voiceService?.stop()
         plugins.forEach { it.engine().shutdown() }
         speechSynthesizer?.shutdown()
         super.onCleared()
@@ -861,14 +1054,14 @@ class GameViewModel(
         when (session.resolveUserMove(session.seat.toUser(from), session.seat.toUser(to))) {
             is SessionApplyResult.Applied -> afterManualMove()
             SessionApplyResult.Illegal -> {
-                setMessage("Так ходить нельзя")
+                setMessage(s.t("Так ходить нельзя", "That move is not allowed"))
                 speakMoveImpossible()
             }
             SessionApplyResult.NotYourPiece -> {
                 setMessage(notYourPieceMessage())
                 speakToHeadset(notYourPieceMessage())
             }
-            SessionApplyResult.GameOver -> setMessage("Партия закончена")
+            SessionApplyResult.GameOver -> setMessage(s.t("Партия закончена", "Game over"))
         }
     }
 
@@ -924,9 +1117,11 @@ class GameViewModel(
             )
         }
         if (session.status != ONGOING) stopListening()
+        updateVoiceService()
     }
 
     private fun snapshotState(session: GameSessionPort, current: GameUiState? = null): GameUiState {
+        val language = current?.language ?: AppLanguage.RU
         return GameUiState(
             cells = session.cells,
             seat = session.seat,
@@ -936,12 +1131,15 @@ class GameViewModel(
             lastMove = session.lastMove,
             canUndo = session.moves.isNotEmpty(),
             currentGame = plugin.id,
-            games = GameMenu.items(),
+            games = GameMenu.items(language),
             boardSize = session.boardSize,
-            blindState = current?.blindState ?: BlindInputState(),
+            language = language,
+            blindState = current?.blindState ?: BlindInputState(language = language),
             isBlindMode = current?.isBlindMode ?: false,
-            voiceCancelCommand = current?.voiceCancelCommand ?: "нет стоп",
-            voiceRepeatCommand = current?.voiceRepeatCommand ?: "ещё раз",
+            voiceCancelCommand = current?.voiceCancelCommand
+                ?: VoiceDefaults.cancelCommand(language),
+            voiceRepeatCommand = current?.voiceRepeatCommand
+                ?: VoiceDefaults.repeatCommand(language),
             inputMode = current?.inputMode ?: InputMode.VOICE,
             ttsEnabled = current?.ttsEnabled ?: false,
             speakWithoutHeadset = current?.speakWithoutHeadset ?: false,
@@ -953,24 +1151,41 @@ class GameViewModel(
             isRestoring = current?.isRestoring ?: false,
             lastEngineMove = current?.lastEngineMove,
             cornersRules = session.cornersRules,
-            phrases = current?.phrases ?: SpeechPhrases(),
+            phrases = current?.phrases ?: SpeechPhrases.defaults(language),
             editorStartConfig = current?.editorStartConfig,
             timeBudgetSeconds = timeBudgetMs / 1000f,
             level = current?.level ?: ChessLevels.DEFAULT_LEVEL,
             draughtsVariant = (session as? com.ugolki.assistant.games.draughts.DraughtsSession)?.variant
                 ?: com.ugolki.assistant.games.draughts.DraughtsVariants.DEFAULT,
+            updateChecksEnabled = current?.updateChecksEnabled ?: true,
+            pendingUpdate = current?.pendingUpdate,
         )
     }
+
+    /** Строки текущего языка. */
+    private val s: AppStrings get() = _state.value.strings
 
     private fun setMessage(text: String) {
         _state.update { it.copy(message = text) }
     }
 
     private fun notYourPieceMessage(): String =
-        if (session.isUserTurn) "Сейчас ваш ход — выберите свою шашку"
-        else "Сейчас ход соперника — введите его шашку"
+        if (session.isUserTurn) {
+            s.t("Сейчас ваш ход — выберите свою шашку", "It is your move — pick your piece")
+        } else {
+            s.t("Сейчас ход соперника — введите его шашку", "It is the opponent's move — enter their piece")
+        }
 
     // ── Голосовой ввод (непрерывный) ─────────────────────────────
+
+    private fun updateVoiceService() {
+        val current = _state.value
+        val active = current.voiceEnabled &&
+            current.inputMode == InputMode.VOICE &&
+            !current.isBlindMode &&
+            current.status == ONGOING
+        if (active) voiceService?.start() else voiceService?.stop()
+    }
 
     /** Запускает прослушивание, если сейчас уместно слушать (очередь соперника). */
     fun ensureListening() {
@@ -982,20 +1197,53 @@ class GameViewModel(
         if (current.isListening) return
         if (current.isBlindMode || current.isThinking || current.isUserTurn) return
         if (current.status != ONGOING) return
+        // Полудуплекс: не слушаем собственную озвучку, включая её очередь.
+        if (isSpeaking || speechQueue.isNotEmpty()) {
+            // TTS ещё говорит. Обычно микрофон вернёт completeSpeech, но
+            // подстрахуемся, если его колбэк потеряется.
+            scheduleListeningRetry(700L)
+            return
+        }
         if (!recognizer.isAvailable) return
         recognizer.startListening()
         _state.update { it.copy(isListening = true) }
+        armListenWatchdog()
+    }
+
+    /**
+     * Если startListening() не дошёл до сервиса распознавания (в фоне это
+     * бывает после смены аудиофокуса), isListening остался бы true навсегда.
+     * Через 20 секунд без единого колбэка перезапускаем распознаватель.
+     */
+    private fun armListenWatchdog() {
+        listenWatchdogJob?.cancel()
+        listenWatchdogJob = viewModelScope.launch {
+            delay(20_000)
+            if (!_state.value.isListening) return@launch
+            voiceRecognizer?.cancel()
+            _state.update { it.copy(isListening = false) }
+            ensureListening()
+        }
+    }
+
+    private fun cancelListenWatchdog() {
+        listenWatchdogJob?.cancel()
+        listenWatchdogJob = null
     }
 
     private fun stopListening() {
+        cancelListenWatchdog()
         voiceRecognizer?.stopListening()
         if (_state.value.isListening) {
             _state.update { it.copy(isListening = false) }
         }
     }
 
-    fun onVoiceResults(results: List<String>) {
+    fun onVoiceResults(recognition: VoiceRecognition) {
+        val results = recognition.candidates
         val current = _state.value
+        cancelListenWatchdog()
+        voiceErrorBackoffMs = 400L
         _state.update { it.copy(isListening = false) }
         if (current.status != ONGOING || current.isUserTurn || current.isBlindMode) return
 
@@ -1013,7 +1261,7 @@ class GameViewModel(
 
         // Пользовательские команды букв и цифр подставляются до разбора
         // фразы: одинаково работает для уголков, шахмат и шашек.
-        val expanded = VoiceCommandExpander.expand(results, current.phrases)
+        val expanded = VoiceCommandExpander.expand(results, current.phrases, current.language)
         when (val candidate = session.resolveVoiceInput(expanded)) {
             is VoiceMoveResolution.Applied -> {
                 when (session.apply(candidate.move)) {
@@ -1024,18 +1272,18 @@ class GameViewModel(
                         return
                     }
                     SessionApplyResult.Illegal -> {
-                        setMessage("Так ходить нельзя")
+                        setMessage(s.t("Так ходить нельзя", "That move is not allowed"))
                         speakMoveImpossible()
                     }
                     SessionApplyResult.NotYourPiece -> {
                         setMessage(notYourPieceMessage())
                         speakToHeadset(notYourPieceMessage())
                     }
-                    SessionApplyResult.GameOver -> setMessage("Партия закончена")
+                    SessionApplyResult.GameOver -> setMessage(s.t("Партия закончена", "Game over"))
                 }
             }
             is VoiceMoveResolution.Ambiguous ->
-                setMessage("Несколько ходов подходят — уточните")
+                setMessage(s.t("Несколько ходов подходят — уточните", "Several moves match — be more specific"))
             // Координат не услышали — молчим и слушаем дальше.
             is VoiceMoveResolution.NotUnderstood -> Unit
         }
@@ -1043,23 +1291,51 @@ class GameViewModel(
         restartListeningShortly()
     }
 
-    fun onVoiceError(error: Int) {
+    fun onVoiceError(error: VoiceError) {
+        cancelListenWatchdog()
         _state.update { it.copy(isListening = false) }
-        if (error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-            // Микрофон запрещён — больше не дёргаем распознаватель.
-            _state.update { it.copy(voiceEnabled = false, message = "Микрофон запрещён") }
-            return
+        when (error) {
+            VoiceError.PERMISSION -> {
+                // Микрофон запрещён — больше не дёргаем распознаватель.
+                _state.update { it.copy(voiceEnabled = false, message = s.t("Микрофон запрещён", "Microphone not allowed")) }
+                updateVoiceService()
+            }
+            // BUSY раньше оставлял микрофон выключенным навсегда. Это временное
+            // состояние: ждём чуть дольше и пробуем снова.
+            VoiceError.BUSY -> scheduleListeningRetry(1_000L)
+            VoiceError.CLIENT -> {
+                try {
+                    voiceRecognizer?.recreate()
+                } catch (_: Exception) {
+                    // Следующий запуск всё равно проверит isAvailable.
+                }
+                scheduleListeningRetry(1_000L)
+            }
+            VoiceError.NO_MATCH,
+            VoiceError.SPEECH_TIMEOUT,
+            -> restartListeningShortly()
+            VoiceError.TOO_MANY_REQUESTS -> scheduleListeningRetry(5_000L)
+            VoiceError.AUDIO,
+            VoiceError.NETWORK,
+            VoiceError.SERVER,
+            VoiceError.UNKNOWN,
+            -> {
+                val delayMs = voiceErrorBackoffMs
+                voiceErrorBackoffMs = (voiceErrorBackoffMs * 2).coerceAtMost(5_000L)
+                scheduleListeningRetry(delayMs)
+            }
         }
-        // Мимолётные ошибки распознавателя (нет речи, таймаут, сеть, коды 5/8)
-        // не показываем: они частые и бесполезные — просто слушаем дальше.
-        if (error == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY) return
-        restartListeningShortly()
     }
 
     /** Распознаватель останавливается после каждой фразы — перезапускаем. */
     private fun restartListeningShortly() {
-        viewModelScope.launch {
-            delay(400)
+        scheduleListeningRetry(400L)
+    }
+
+    private fun scheduleListeningRetry(delayMs: Long) {
+        listeningRetryJob?.cancel()
+        listeningRetryJob = viewModelScope.launch {
+            delay(delayMs)
             ensureListening()
         }
     }
@@ -1081,6 +1357,7 @@ class GameViewModel(
                 message = null,
             )
         }
+        updateVoiceService()
         if (entering) {
             stopListening()
             // Пока движок думает за пользователя, вводить нечего.
@@ -1198,10 +1475,14 @@ class GameViewModel(
     }
 
     private fun appliedPhrase(move: String): String =
-        _state.value.phrases.moveApplied.replace(SpeechPhrases.MOVE_TOKEN, move)
+        _state.value.phrases.moveApplied
+            .replace(SpeechPhrases.MOVE_TOKEN, move)
+            .replace(SpeechPhrases.MOVE_TOKEN_EN, move)
 
     private fun cancelledPhrase(move: String): String =
-        _state.value.phrases.moveCancelled.replace(SpeechPhrases.MOVE_TOKEN, move)
+        _state.value.phrases.moveCancelled
+            .replace(SpeechPhrases.MOVE_TOKEN, move)
+            .replace(SpeechPhrases.MOVE_TOKEN_EN, move)
 
     /** Ход в пользовательских клетках → фраза «би три — би четыре». */
     private fun moveSpeech(move: Pair<Int, Int>): String {
@@ -1210,7 +1491,8 @@ class GameViewModel(
         return plugin.moveSpeechText(engineMove, seat)
     }
 
-    private fun newBlindState(): BlindInputState = BlindInputState()
+    private fun newBlindState(): BlindInputState =
+        BlindInputState(language = _state.value.language)
 
     private fun tapName(state: BlindInputState): String? {
         val digit = state.currentDigit
@@ -1288,7 +1570,18 @@ class GameViewModel(
         speechSynthesizer?.vibrateDouble()
     }
 
-    private val SquareFileNames = listOf("эй", "би", "си", "ди", "и", "эф", "джи", "аш", "ай", "джей")
-    private val SquareRankNames = listOf("один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять")
+    private val SquareFileNames: List<String>
+        get() = if (_state.value.language == AppLanguage.EN) {
+            listOf("a", "b", "c", "d", "e", "f", "g", "h", "i", "j")
+        } else {
+            listOf("эй", "би", "си", "ди", "и", "эф", "джи", "аш", "ай", "джей")
+        }
+
+    private val SquareRankNames: List<String>
+        get() = if (_state.value.language == AppLanguage.EN) {
+            listOf("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+        } else {
+            listOf("один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять")
+        }
 
 }

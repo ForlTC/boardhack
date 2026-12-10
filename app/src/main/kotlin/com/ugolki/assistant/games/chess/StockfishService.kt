@@ -15,32 +15,29 @@ import java.io.OutputStreamWriter
 
 /**
  * Уровни сложности шахмат: 1 — новичок, 5 — максимум.
- * На 1–3 уровне сила ограничивается жёстким пределом глубины поиска,
- * на 4 — калиброванным UCI_Elo, на 5 — полная сила Stockfish.
- * Для уровней 1–2 дополнительно уменьшается бюджет времени и иногда
- * выбирается случайный ход вместо лучшего — разница между уровнями
- * реально заметна, можно учиться играть постепенно.
+ *
+ * Сила задаётся единственным механизмом — Skill Level Stockfish, который
+ * монотонно растёт от уровня к уровню. Дополнительно уровни 1–3 ограничены
+ * глубиной поиска. UCI_Elo не используется: он перекрывал Skill и делал
+ * лестницу немонотонной. Случайные ходы и множители бюджета тоже убраны —
+ * бюджет времени пользователя передаётся движку как есть.
  */
 object ChessLevels {
     const val DEFAULT_LEVEL = 3
     val LEVEL_NAMES = listOf("Новичок", "Просто", "Средне", "Сильно", "Максимум")
 
+    private val LEVEL_NAMES_EN = listOf("Beginner", "Easy", "Medium", "Strong", "Maximum")
+
+    /** Названия уровней на языке интерфейса. */
+    fun levelNames(language: com.ugolki.assistant.i18n.AppLanguage): List<String> =
+        if (language == com.ugolki.assistant.i18n.AppLanguage.EN) LEVEL_NAMES_EN else LEVEL_NAMES
+
     /** Предел глубины поиска: 0 = без ограничения (время управляет глубиной). */
     val DEPTH_CAP_BY_LEVEL = intArrayOf(1, 2, 4, 0, 0)
     val SKILL_BY_LEVEL = intArrayOf(0, 5, 10, 15, 20)
-    val ELO_BY_LEVEL = arrayOf<Int?>(null, null, 1000, 1500, null)
-
-    /** Множитель бюджета времени: на низких уровнях движок думает заметно меньше. */
-    val BUDGET_MULTIPLIER_BY_LEVEL = doubleArrayOf(0.15, 0.30, 0.60, 1.0, 1.0)
-
-    /** Вероятность выбрать случайный ход вместо лучшего (0.0 … 1.0). */
-    val RANDOM_MOVE_CHANCE_BY_LEVEL = doubleArrayOf(0.30, 0.15, 0.05, 0.0, 0.0)
 
     fun skillFor(level: Int): Int = SKILL_BY_LEVEL[(level - 1).coerceIn(0, SKILL_BY_LEVEL.lastIndex)]
     fun depthCapFor(level: Int): Int = DEPTH_CAP_BY_LEVEL[(level - 1).coerceIn(0, DEPTH_CAP_BY_LEVEL.lastIndex)]
-    fun eloFor(level: Int): Int? = ELO_BY_LEVEL[(level - 1).coerceIn(0, ELO_BY_LEVEL.lastIndex)]
-    fun budgetMultiplierFor(level: Int): Double = BUDGET_MULTIPLIER_BY_LEVEL[(level - 1).coerceIn(0, BUDGET_MULTIPLIER_BY_LEVEL.lastIndex)]
-    fun randomMoveChanceFor(level: Int): Double = RANDOM_MOVE_CHANCE_BY_LEVEL[(level - 1).coerceIn(0, RANDOM_MOVE_CHANCE_BY_LEVEL.lastIndex)]
 }
 
 /**
@@ -78,8 +75,7 @@ class StockfishService(
             val chess = position as GamePosition.Chess
             ensureStarted()
             applyLevelIfNeeded()
-            val levelMultiplier = ChessLevels.budgetMultiplierFor(level)
-            val budget = (timeBudgetMs.toDouble() * levelMultiplier).coerceAtLeast(100.0).toLong()
+            val budget = timeBudgetMs.coerceAtLeast(100L)
             val depthCap = ChessLevels.depthCapFor(level)
             val goCmd = if (depthCap > 0) "go depth $depthCap movetime $budget" else "go movetime $budget"
             writer!!.write("position ${positionCommand(chess)}")
@@ -151,17 +147,11 @@ class StockfishService(
     private fun applyLevelIfNeeded() {
         if (level == appliedLevel) return
         val skill = ChessLevels.skillFor(level)
-        val elo = ChessLevels.eloFor(level)
         writer!!.run {
-            if (elo != null) {
-                write("setoption name UCI_LimitStrength value true")
-                newLine()
-                write("setoption name UCI_Elo value $elo")
-                newLine()
-            } else {
-                write("setoption name UCI_LimitStrength value false")
-                newLine()
-            }
+            // Единственный механизм силы — Skill Level. Ослабление по Elo
+            // выключено всегда, иначе оно перекрывает Skill.
+            write("setoption name UCI_LimitStrength value false")
+            newLine()
             write("setoption name Skill Level value $skill")
             newLine()
             flush()

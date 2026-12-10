@@ -1,5 +1,7 @@
 package com.ugolki.assistant.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -52,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
@@ -94,7 +97,9 @@ fun GameScreen(
     onOpenSettings: () -> Unit,
     onOpenEditor: () -> Unit,
     hasVoiceRecognizer: Boolean = false,
+    onDismissUpdate: () -> Unit = {},
 ) {
+    val s = LocalStrings.current
     var showNewGame by remember { mutableStateOf(false) }
 
     if (state.isRestoring) {
@@ -109,7 +114,7 @@ fun GameScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                text = "Загрузка партии…",
+                text = s.t("Загрузка партии…", "Loading game…"),
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -173,13 +178,13 @@ fun GameScreen(
                 enabled = state.canUndo,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Отменить")
+                Text(s.t("Отменить", "Undo"))
             }
             OutlinedButton(
                 onClick = { showNewGame = true },
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Новая игра")
+                Text(s.t("Новая игра", "New game"))
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -214,15 +219,50 @@ fun GameScreen(
                 onClick = onOpenSettings,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Настройки")
+                Text(s.t("Настройки", "Settings"))
             }
             OutlinedButton(
                 onClick = onOpenEditor,
                 modifier = Modifier.weight(1f),
             ) {
-                Text("Редактор позиции")
+                Text(s.t("Редактор позиции", "Position editor"))
             }
         }
+    }
+
+    state.pendingUpdate?.let { update ->
+        val context = LocalContext.current
+        AlertDialog(
+            onDismissRequest = onDismissUpdate,
+            title = { Text(s.t("Доступно обновление", "Update available")) },
+            text = {
+                Text(
+                    s.t(
+                        "BoardHack %s. Скачать новую версию?",
+                        "BoardHack %s. Download the new version?",
+                    ).format(update.tagName),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(update.downloadUrl)),
+                            )
+                        }
+                        onDismissUpdate()
+                    },
+                ) {
+                    Text(s.t("Обновить", "Update"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissUpdate) {
+                    Text(s.t("Позже", "Later"))
+                }
+            },
+        )
     }
 
     if (showNewGame) {
@@ -265,11 +305,12 @@ fun GameScreen(
 
 @Composable
 private fun Header(state: GameUiState, onSwitchGame: (GameId) -> Unit) {
+    val s = LocalStrings.current
     val badge = when {
-        state.isGameOver -> "КОНЕЦ"
-        state.isThinking -> "ДУМАЮ…"
-        state.isUserTurn -> "ХОД ЗА ВАС"
-        else -> "ХОД СОПЕРНИКА"
+        state.isGameOver -> s.t("КОНЕЦ", "OVER")
+        state.isThinking -> s.t("ДУМАЮ…", "THINKING…")
+        state.isUserTurn -> s.t("ХОД ЗА ВАС", "YOUR MOVE")
+        else -> s.t("ХОД СОПЕРНИКА", "THEIR MOVE")
     }
     var menuOpen by remember { mutableStateOf(false) }
 
@@ -281,12 +322,12 @@ private fun Header(state: GameUiState, onSwitchGame: (GameId) -> Unit) {
                 // Заголовок со стрелкой — одна кнопка выбора игры.
                 Row(
                     modifier = Modifier.clickable(
-                        onClickLabel = "Выбрать игру",
+                        onClickLabel = s.t("Выбрать игру", "Choose game"),
                     ) { menuOpen = !menuOpen },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = state.currentGame.displayName,
+                        text = state.currentGame.displayName(state.language),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -296,9 +337,9 @@ private fun Header(state: GameUiState, onSwitchGame: (GameId) -> Unit) {
 
                 Text(
                     text = if (state.seat == Seat.WHITE) {
-                        "Вы играете белыми"
+                        s.t("Вы играете белыми", "You play white")
                     } else {
-                        "Вы играете чёрными"
+                        s.t("Вы играете чёрными", "You play black")
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
@@ -342,6 +383,7 @@ private fun Header(state: GameUiState, onSwitchGame: (GameId) -> Unit) {
 
 @Composable
 private fun StatusCard(state: GameUiState) {
+    val s = LocalStrings.current
     // Высота карточки постоянна: строки под ход, глубину и сообщение
     // занимают место всегда, а полоска загрузки живёт в отдельной полосе.
     // Поэтому доска и кнопки под ней не сдвигаются, пока движок думает.
@@ -376,7 +418,7 @@ private fun StatusCard(state: GameUiState) {
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "полуход ${state.plyCount}",
+                        text = s.t("полуход", "ply") + " ${state.plyCount}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -394,7 +436,8 @@ private fun StatusCard(state: GameUiState) {
                     val engineMove = state.engineMove
                     if (engineMove != null) {
                         Text(
-                            text = "Сыграно за вас: ${engineMove.toUserNotation(state.seat)}",
+                            text = s.t("Сыграно за вас", "Played for you") +
+                                ": ${engineMove.toUserNotation(state.seat)}",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             maxLines = 1,
@@ -403,8 +446,11 @@ private fun StatusCard(state: GameUiState) {
                     } else {
                         Text(
                             text = state.lastMove
-                                ?.let { "Последний ход: ${it.toUserNotation(state.seat)}" }
-                                ?: "Партия начата",
+                                ?.let {
+                                    s.t("Последний ход", "Last move") +
+                                        ": ${it.toUserNotation(state.seat)}"
+                                }
+                                ?: s.t("Партия начата", "Game started"),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -421,7 +467,7 @@ private fun StatusCard(state: GameUiState) {
                 ) {
                     if (state.engineDepth > 0) {
                         Text(
-                            text = "глубина ${state.engineDepth}",
+                            text = s.t("глубина", "depth") + " ${state.engineDepth}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -471,9 +517,10 @@ private fun BlindInputScreen(
     BackHandler(onBack = onExit)
 
     val bs = state.blindState
+    val s = LocalStrings.current
     val header = when (bs.phase) {
-        BlindPhase.FROM_COL, BlindPhase.FROM_ROW -> "откуда"
-        BlindPhase.TO_COL, BlindPhase.TO_ROW -> "куда"
+        BlindPhase.FROM_COL, BlindPhase.FROM_ROW -> s.t("откуда", "from")
+        BlindPhase.TO_COL, BlindPhase.TO_ROW -> s.t("куда", "to")
         else -> ""
     }
     val canConfirm = bs.isActive && bs.currentDigit > 0
@@ -517,8 +564,9 @@ private fun BlindInputScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BlindHalf(
-                    label = "Буква",
+                    label = s.t("Буква", "Letter"),
                     active = bs.sideActive(isLeft = true),
+                    isFileSide = true,
                     selectedValue = bs.valueOnSide(isLeft = true) ?: 0,
                     savedValue = bs.valueOnSide(isLeft = true),
                     // Кнопки снизу вверх: последний элемент в списке — внизу.
@@ -526,21 +574,25 @@ private fun BlindInputScreen(
                     onSelect = onSelect,
                     onConfirm = onConfirm,
                     onLongClick = onCancel,
-                    hint = "долгое — отмена",
+                    hint = s.t("долгое — отмена", "long press — cancel"),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
                 )
                 BlindHalf(
-                    label = "Цифра",
+                    label = s.t("Цифра", "Digit"),
                     active = bs.sideActive(isLeft = false),
+                    isFileSide = false,
                     selectedValue = bs.valueOnSide(isLeft = false) ?: 0,
                     savedValue = bs.valueOnSide(isLeft = false),
                     keys = (1..8).map { it.toString() }.reversed(),
                     onSelect = onSelect,
                     onConfirm = onConfirm,
                     onLongClick = { onRepeatEngineMove() },
-                    hint = "долгое — повторить ход движка",
+                    hint = s.t(
+                        "долгое — повторить ход движка",
+                        "long press — repeat engine move",
+                    ),
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight(),
@@ -548,7 +600,7 @@ private fun BlindInputScreen(
             }
 
             Text(
-                text = bs.error ?: if (state.isThinking) "Движок думает…" else "",
+                text = bs.error ?: if (state.isThinking) s.t("Движок думает…", "Engine is thinking…") else "",
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -565,18 +617,24 @@ private fun BlindInputScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onCancel) { Text("Отменить") }
+                TextButton(onClick = onCancel) { Text(s.t("Отменить", "Cancel")) }
                 TextButton(onClick = onConfirm, enabled = canConfirm) {
-                    Text("Подтвердить")
+                    Text(s.t("Подтвердить", "Confirm"))
                 }
-                TextButton(onClick = onExit) { Text("Выйти") }
+                TextButton(onClick = onExit) { Text(s.t("Выйти", "Exit")) }
             }
 
             Text(
-                text = "Нажимайте кнопки на активной половине — можно менять " +
-                    "выбор. Тап по подтверждённой половине (или «Подтвердить») " +
-                    "закрепляет выбор. Долгое нажатие: слева — отмена, " +
-                    "справа — повторить ход движка.",
+                text = s.t(
+                    "Нажимайте кнопки на активной половине — можно менять " +
+                        "выбор. Тап по подтверждённой половине (или «Подтвердить») " +
+                        "закрепляет выбор. Долгое нажатие: слева — отмена, " +
+                        "справа — повторить ход движка.",
+                    "Press the buttons on the active half; the choice can be " +
+                        "changed. A tap on the confirmed half (or «Confirm») " +
+                        "locks it in. Long press: left cancels, right repeats " +
+                        "the engine move.",
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),
@@ -598,6 +656,8 @@ private fun BlindInputScreen(
 private fun BlindHalf(
     label: String,
     active: Boolean,
+    /** Сторона столбцов: значение показывается буквой, а не цифрой. */
+    isFileSide: Boolean,
     /** Выбранное сейчас на активной половине (1..8) либо 0. */
     selectedValue: Int,
     /** Значение подтверждённой половины (1..8) либо null, если она активна. */
@@ -700,7 +760,7 @@ private fun BlindHalf(
                 Text(
                     text = if (savedValue != null && savedValue > 0) {
                         val letter = BlindFileLetters.getOrElse(savedValue - 1) { "—" }
-                        if (label == "Буква") "$letter ✓" else "$savedValue ✓"
+                        if (isFileSide) "$letter ✓" else "$savedValue ✓"
                     } else {
                         "—"
                     },
@@ -741,20 +801,21 @@ private fun DraughtsNewGameDialog(
         )
     }
     var useEditor by remember { mutableStateOf(editorConfig != null) }
+    val s = LocalStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новая игра") },
+        title = { Text(s.t("Новая игра", "New game")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    text = "Разновидность",
+                    text = s.t("Разновидность", "Variant"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 com.ugolki.assistant.games.draughts.DraughtsVariants.SUPPORTED_8X8.forEach { id ->
                     RadioRow(
-                        label = com.ugolki.assistant.games.draughts.DraughtsVariants.DISPLAY[id]
-                            ?: id,
+                        label = com.ugolki.assistant.games.draughts.DraughtsVariants
+                            .displayName(id, s.language),
                         selected = variant == id,
                         onClick = { variant = id },
                     )
@@ -763,16 +824,16 @@ private fun DraughtsNewGameDialog(
                 Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Вы играете за",
+                    text = s.t("Вы играете за", "You play"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "Белые",
+                    label = s.t("Белые", "White"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.WHITE,
                     onClick = { selectedSeat = Seat.of(Seat.WHITE, flipped) },
                 )
                 RadioRow(
-                    label = "Чёрные",
+                    label = s.t("Чёрные", "Black"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.BLACK,
                     onClick = { selectedSeat = Seat.of(Seat.BLACK, flipped) },
                 )
@@ -780,16 +841,16 @@ private fun DraughtsNewGameDialog(
                 Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Доска повёрнута координатами",
+                    text = s.t("Доска повёрнута координатами", "Board orientation"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "К вам",
+                    label = s.t("К вам", "Facing you"),
                     selected = !flipped,
                     onClick = { flipped = false; selectedSeat = Seat.of(selectedSeat, false) },
                 )
                 RadioRow(
-                    label = "К сопернику",
+                    label = s.t("К сопернику", "Facing opponent"),
                     selected = flipped,
                     onClick = { flipped = true; selectedSeat = Seat.of(selectedSeat, true) },
                 )
@@ -798,16 +859,16 @@ private fun DraughtsNewGameDialog(
 
                 if (editorConfig != null) {
                     Text(
-                        text = "Расстановка",
+                        text = s.t("Расстановка", "Setup"),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     RadioRow(
-                        label = "Стандартная",
+                        label = s.t("Стандартная", "Standard"),
                         selected = !useEditor,
                         onClick = { useEditor = false },
                     )
                     RadioRow(
-                        label = "Как сейчас (из редактора)",
+                        label = s.t("Как сейчас (из редактора)", "As is (from editor)"),
                         selected = useEditor,
                         onClick = { useEditor = true },
                     )
@@ -816,10 +877,10 @@ private fun DraughtsNewGameDialog(
                 }
 
                 Text(
-                    text = "Уровень движка",
+                    text = s.t("Уровень движка", "Engine level"),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                ChessLevels.LEVEL_NAMES.forEachIndexed { index, name ->
+                ChessLevels.levelNames(s.language).forEachIndexed { index, name ->
                     RadioRow(
                         label = "${index + 1} — $name",
                         selected = level == index + 1,
@@ -829,7 +890,7 @@ private fun DraughtsNewGameDialog(
 
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Текущая партия будет сброшена.",
+                    text = s.t("Текущая партия будет сброшена.", "The current game will be reset."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -840,12 +901,12 @@ private fun DraughtsNewGameDialog(
                 val startFen = if (useEditor) editorConfig?.startFen else null
                 onStart(Seat.of(selectedSeat, flipped), variant, startFen, level)
             }) {
-                Text("Начать")
+                Text(s.t("Начать", "Start"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(s.t("Отмена", "Cancel"))
             }
         },
     )
@@ -864,23 +925,24 @@ private fun ChessNewGameDialog(
     var flipped by remember { mutableStateOf(currentSeat.flipped) }
     var level by remember { mutableStateOf(currentLevel) }
     var useEditor by remember { mutableStateOf(editorConfig != null) }
+    val s = LocalStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новая игра") },
+        title = { Text(s.t("Новая игра", "New game")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    text = "Вы играете за",
+                    text = s.t("Вы играете за", "You play"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "Белые",
+                    label = s.t("Белые", "White"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.WHITE,
                     onClick = { selectedSeat = Seat.of(Seat.WHITE, flipped) },
                 )
                 RadioRow(
-                    label = "Чёрные",
+                    label = s.t("Чёрные", "Black"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.BLACK,
                     onClick = { selectedSeat = Seat.of(Seat.BLACK, flipped) },
                 )
@@ -888,16 +950,16 @@ private fun ChessNewGameDialog(
                 Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Доска повёрнута координатами",
+                    text = s.t("Доска повёрнута координатами", "Board orientation"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "К вам",
+                    label = s.t("К вам", "Facing you"),
                     selected = !flipped,
                     onClick = { flipped = false; selectedSeat = Seat.of(selectedSeat, false) },
                 )
                 RadioRow(
-                    label = "К сопернику",
+                    label = s.t("К сопернику", "Facing opponent"),
                     selected = flipped,
                     onClick = { flipped = true; selectedSeat = Seat.of(selectedSeat, true) },
                 )
@@ -906,16 +968,16 @@ private fun ChessNewGameDialog(
 
                 if (editorConfig != null) {
                     Text(
-                        text = "Расстановка",
+                        text = s.t("Расстановка", "Setup"),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     RadioRow(
-                        label = "Стандартная",
+                        label = s.t("Стандартная", "Standard"),
                         selected = !useEditor,
                         onClick = { useEditor = false },
                     )
                     RadioRow(
-                        label = "Как сейчас (из редактора)",
+                        label = s.t("Как сейчас (из редактора)", "As is (from editor)"),
                         selected = useEditor,
                         onClick = { useEditor = true },
                     )
@@ -924,10 +986,10 @@ private fun ChessNewGameDialog(
                 }
 
                 Text(
-                    text = "Уровень движка",
+                    text = s.t("Уровень движка", "Engine level"),
                     style = MaterialTheme.typography.titleSmall,
                 )
-                ChessLevels.LEVEL_NAMES.forEachIndexed { index, name ->
+                ChessLevels.levelNames(s.language).forEachIndexed { index, name ->
                     RadioRow(
                         label = "${index + 1} — $name",
                         selected = level == index + 1,
@@ -937,7 +999,7 @@ private fun ChessNewGameDialog(
 
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Текущая партия будет сброшена.",
+                    text = s.t("Текущая партия будет сброшена.", "The current game will be reset."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -948,12 +1010,12 @@ private fun ChessNewGameDialog(
                 val startFen = if (useEditor) editorConfig?.startFen else null
                 onStart(Seat.of(selectedSeat, flipped), startFen, level)
             }) {
-                Text("Начать")
+                Text(s.t("Начать", "Start"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(s.t("Отмена", "Cancel"))
             }
         },
     )
@@ -968,12 +1030,13 @@ private fun NewGameDialog(
 ) {
     var selectedSeat by remember { mutableStateOf(currentSeat) }
     var flipped by remember { mutableStateOf(currentSeat.flipped) }
-    val options = remember(currentRules) {
+    val s = LocalStrings.current
+    val options = remember(currentRules, s) {
         buildList {
             if (currentRules != null && currentRules.id == GameRules.CUSTOM_ID) {
-                add("Как сейчас (из редактора)" to currentRules)
+                add(s.t("Как сейчас (из редактора)", "As is (from editor)") to currentRules)
             }
-            addAll(RulesPresets.all())
+            addAll(RulesPresets.all(s.language))
         }
     }
     var selectedRulesId by remember {
@@ -985,20 +1048,20 @@ private fun NewGameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Новая игра") },
+        title = { Text(s.t("Новая игра", "New game")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
-                    text = "Вы играете за",
+                    text = s.t("Вы играете за", "You play"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "Белые",
+                    label = s.t("Белые", "White"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.WHITE,
                     onClick = { selectedSeat = Seat.of(Seat.WHITE, flipped) },
                 )
                 RadioRow(
-                    label = "Чёрные",
+                    label = s.t("Чёрные", "Black"),
                     selected = selectedSeat.engineSide == com.ugolki.assistant.engine.BLACK,
                     onClick = { selectedSeat = Seat.of(Seat.BLACK, flipped) },
                 )
@@ -1006,7 +1069,7 @@ private fun NewGameDialog(
                 Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Расстановка",
+                    text = s.t("Расстановка", "Setup"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 options.forEach { (name, rules) ->
@@ -1020,23 +1083,23 @@ private fun NewGameDialog(
                 Spacer(Modifier.height(16.dp))
 
                 Text(
-                    text = "Доска повёрнута координатами",
+                    text = s.t("Доска повёрнута координатами", "Board orientation"),
                     style = MaterialTheme.typography.titleSmall,
                 )
                 RadioRow(
-                    label = "К вам",
+                    label = s.t("К вам", "Facing you"),
                     selected = !flipped,
                     onClick = { flipped = false; selectedSeat = Seat.of(selectedSeat, false) },
                 )
                 RadioRow(
-                    label = "К сопернику",
+                    label = s.t("К сопернику", "Facing opponent"),
                     selected = flipped,
                     onClick = { flipped = true; selectedSeat = Seat.of(selectedSeat, true) },
                 )
 
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Текущая партия будет сброшена.",
+                    text = s.t("Текущая партия будет сброшена.", "The current game will be reset."),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1049,12 +1112,12 @@ private fun NewGameDialog(
                     onStart(Seat.of(selectedSeat, flipped), rules)
                 },
             ) {
-                Text("Начать")
+                Text(s.t("Начать", "Start"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Отмена")
+                Text(s.t("Отмена", "Cancel"))
             }
         },
     )
@@ -1083,13 +1146,18 @@ private fun RadioRow(
     }
 }
 
-private fun statusText(state: GameUiState): String = when {
-    state.status == WHITE_WINS ->
-        if (state.seat.engineSide == WHITE) "Вы победили" else "Победил соперник"
-    state.status == BLACK_WINS ->
-        if (state.seat.engineSide == BLACK) "Вы победили" else "Победил соперник"
-    state.status == DRAW -> "Ничья"
-    state.isThinking -> "Движок думает"
-    state.isUserTurn -> "Ход за вас"
-    else -> "Ход соперника"
+private fun statusText(state: GameUiState): String {
+    val s = state.strings
+    return when {
+        state.status == WHITE_WINS ->
+            if (state.seat.engineSide == WHITE) s.t("Вы победили", "You won")
+            else s.t("Победил соперник", "Opponent won")
+        state.status == BLACK_WINS ->
+            if (state.seat.engineSide == BLACK) s.t("Вы победили", "You won")
+            else s.t("Победил соперник", "Opponent won")
+        state.status == DRAW -> s.t("Ничья", "Draw")
+        state.isThinking -> s.t("Движок думает", "Engine is thinking")
+        state.isUserTurn -> s.t("Ход за вас", "Your move")
+        else -> s.t("Ход соперника", "Opponent's move")
+    }
 }

@@ -12,7 +12,19 @@ gradle-dist/
 # Local machine configuration
 local.properties
 
+# Release signing secrets: never commit keystores or signing passwords
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+*signing*.properties
+
 # IDE / OS
+.zcode/
 .idea/
 *.iml
 .DS_Store
+apk/
+
+__pycache__/
+*.pyc

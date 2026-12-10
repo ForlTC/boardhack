@@ -11,6 +11,9 @@ import com.ugolki.assistant.games.core.GameMenuItem
 import com.ugolki.assistant.games.core.GameStartConfig
 import com.ugolki.assistant.games.core.PieceView
 import com.ugolki.assistant.games.core.UiMove
+import com.ugolki.assistant.i18n.AppLanguage
+import com.ugolki.assistant.i18n.AppStrings
+import com.ugolki.assistant.update.PendingUpdate
 import com.ugolki.assistant.voice.BlindInputState
 import com.ugolki.assistant.voice.SpeechPhrases
 
@@ -38,7 +41,7 @@ data class GameUiState(
     val message: String? = null,
     val canUndo: Boolean = false,
     /** Текущая игра — для заголовка и меню выбора. */
-    val currentGame: GameId = GameId.CORNERS,
+    val currentGame: GameId = GameId.CHESS,
     /** Пункты выпадающего меню выбора игры. */
     val games: List<GameMenuItem> = GameMenu.items(),
     /** Клеток в ряде у текущей игры (сейчас всегда 8; поле — задел на будущее). */
@@ -85,7 +88,15 @@ data class GameUiState(
     val level: Int = 3,
     /** Активная разновидность шашек (для отображения и диалога «Новая игра»). */
     val draughtsVariant: String = "russian",
+    /** Язык интерфейса и голоса. */
+    val language: AppLanguage = AppLanguage.RU,
+    /** Проверять новые релизы при запуске, если есть интернет. */
+    val updateChecksEnabled: Boolean = true,
+    /** Найдено обновление, когда уведомления запрещены: показать диалог. */
+    val pendingUpdate: PendingUpdate? = null,
 ) {
+    /** Строки текущего языка для сообщений и озвучки. */
+    val strings: AppStrings get() = AppStrings(language)
     val isUserTurn: Boolean get() = sideToMove == seat.engineSide
     val isGameOver: Boolean get() = status != ONGOING
     val canEnterInput: Boolean get() = !isGameOver && !isThinking && !isUserTurn && !isBlindMode
@@ -111,4 +122,8 @@ internal fun GameUiState.copyGeneralSettingsFrom(previous: GameUiState): GameUiS
     phrases = previous.phrases,
     ttsEnabled = previous.ttsEnabled,
     voiceEnabled = previous.voiceEnabled,
+    // Язык — тоже общая настройка: смена игры не должна его сбрасывать.
+    language = previous.language,
+    updateChecksEnabled = previous.updateChecksEnabled,
+    games = previous.games,
 )

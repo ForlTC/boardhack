@@ -68,11 +68,12 @@ object RulesPresets {
         return GameRules.fromHomes(whiteHome, blackHome, menPerSide = 6, id = "triangle")
     }
 
-    /** Все доступные пресеты с названиями. */
-    fun all(): List<Pair<String, GameRules>> = listOf(
-        "3×3 (стандарт)" to standard(),
-        "3×4" to threeByFour(),
-        "4×4" to fourByFour(),
-        "Треугольник" to triangle(),
-    )
+    /** Все доступные пресеты с названиями на языке интерфейса. */
+    fun all(language: com.ugolki.assistant.i18n.AppLanguage = com.ugolki.assistant.i18n.AppLanguage.RU): List<Pair<String, GameRules>> =
+        listOf(
+            (if (language == com.ugolki.assistant.i18n.AppLanguage.EN) "3×3 (standard)" else "3×3 (стандарт)") to standard(),
+            "3×4" to threeByFour(),
+            "4×4" to fourByFour(),
+            (if (language == com.ugolki.assistant.i18n.AppLanguage.EN) "Triangle" else "Треугольник") to triangle(),
+        )
 }

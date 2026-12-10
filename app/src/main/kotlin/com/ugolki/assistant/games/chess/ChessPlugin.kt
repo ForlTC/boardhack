@@ -13,6 +13,7 @@ import com.ugolki.assistant.games.core.PieceType
 import com.ugolki.assistant.games.core.RulesPresetOption
 import com.ugolki.assistant.games.core.SavedGameState
 import com.ugolki.assistant.games.core.UiMove
+import com.ugolki.assistant.i18n.AppLanguage
 import com.ugolki.assistant.voice.userSquareSpeech
 
 /**
@@ -24,9 +25,16 @@ class ChessPlugin(
 ) : GamePlugin {
 
     override val id: GameId = GameId.CHESS
-    override val displayName: String = GameId.CHESS.displayName
+    override val displayName: String = GameId.CHESS.displayName()
     override val boardSize: Int = 8
     override val available: Boolean = true
+
+    /** Язык реплик и сообщений; задаётся из GameViewModel. */
+    private var language: AppLanguage = AppLanguage.RU
+
+    override fun configureLanguage(language: AppLanguage) {
+        this.language = language
+    }
 
     override fun startSession(config: GameStartConfig): GameSessionPort {
         val fen = config.startFen?.takeIf { it.isNotBlank() }
@@ -58,12 +66,27 @@ class ChessPlugin(
         is ParseResult.Failure -> MoveInput.Failure(parsed.error)
     }
 
-    override fun parseErrorMessage(error: ParseError): String = when (error) {
-        ParseError.EMPTY -> "Введите ход, например e2 e4"
-        ParseError.WRONG_NUMBER_COUNT -> "Нужны две клетки: например e2 e4 или 5 2 5 4"
-        ParseError.COORDINATE_OUT_OF_RANGE -> "Строка и столбец — от 1 до 8"
-        ParseError.UNKNOWN_TOKEN -> "Не понял ход. Пример: e2 e4 или конь г1 ф3"
-        ParseError.MIXED_FORMATS -> "Смешаны два формата. Используйте e2 e4 или 5 2 5 4"
+    override fun parseErrorMessage(error: ParseError): String {
+        val en = language == AppLanguage.EN
+        return when (error) {
+            ParseError.EMPTY -> if (en) "Enter a move, for example e2 e4" else "Введите ход, например e2 e4"
+            ParseError.WRONG_NUMBER_COUNT -> if (en) {
+                "Two squares are needed: e.g. e2 e4 or 5 2 5 4"
+            } else {
+                "Нужны две клетки: например e2 e4 или 5 2 5 4"
+            }
+            ParseError.COORDINATE_OUT_OF_RANGE -> if (en) "Rank and file are 1 to 8" else "Строка и столбец — от 1 до 8"
+            ParseError.UNKNOWN_TOKEN -> if (en) {
+                "Could not understand the move. Example: e2 e4 or knight g1 f3"
+            } else {
+                "Не понял ход. Пример: e2 e4 или конь г1 ф3"
+            }
+            ParseError.MIXED_FORMATS -> if (en) {
+                "Two formats are mixed. Use e2 e4 or 5 2 5 4"
+            } else {
+                "Смешаны два формата. Используйте e2 e4 или 5 2 5 4"
+            }
+        }
     }
 
     override fun moveNotation(move: UiMove, seat: Seat): String =
@@ -77,6 +100,7 @@ class ChessPlugin(
     override fun moveSpeechText(move: UiMove, seat: Seat): String {
         val fromUser = seat.toUser(move.from)
         val toUser = seat.toUser(move.to)
+        val en = language == AppLanguage.EN
 
         // Рокировка: король идёт на два файла по одной строке.
         if (move.pieceType == PieceType.KING &&
@@ -84,14 +108,19 @@ class ChessPlugin(
             kotlin.math.abs(move.from % 8 - move.to % 8) == 2
         ) {
             val short = (move.to % 8) > (move.from % 8)
+            if (en) return if (short) "castle kingside" else "castle queenside"
             return if (short) "рокировка короткая" else "рокировка длинная"
         }
 
         val pieceWord = move.pieceType
             ?.takeIf { it != PieceType.PAWN }
-            ?.let { PIECE_SPEECH[it] }?.let { "$it " } ?: ""
-        val squares = "${userSquareSpeech(fromUser)} — ${userSquareSpeech(toUser)}"
-        val promotionSuffix = move.promotion?.let { ", превращение в ${PROMOTION_ACCUSATIVE[it]}" } ?: ""
+            ?.let { if (en) PIECE_SPEECH_EN[it] else PIECE_SPEECH[it] }
+            ?.let { "$it " } ?: ""
+        val squares = "${userSquareSpeech(fromUser, language)} — " +
+            userSquareSpeech(toUser, language)
+        val promotionSuffix = move.promotion?.let {
+            if (en) ", promotion to ${PROMOTION_EN[it]}" else ", превращение в ${PROMOTION_ACCUSATIVE[it]}"
+        } ?: ""
         return pieceWord + squares + promotionSuffix
     }
 
@@ -113,12 +142,28 @@ class ChessPlugin(
             PieceType.KING to "король",
         )
 
+        val PIECE_SPEECH_EN = mapOf(
+            PieceType.PAWN to "pawn",
+            PieceType.KNIGHT to "knight",
+            PieceType.BISHOP to "bishop",
+            PieceType.ROOK to "rook",
+            PieceType.QUEEN to "queen",
+            PieceType.KING to "king",
+        )
+
         /** Винительный падеж для «превращение в …». */
         val PROMOTION_ACCUSATIVE = mapOf(
             PieceType.QUEEN to "ферзя",
             PieceType.ROOK to "ладью",
             PieceType.BISHOP to "слона",
             PieceType.KNIGHT to "коня",
+        )
+
+        val PROMOTION_EN = mapOf(
+            PieceType.QUEEN to "queen",
+            PieceType.ROOK to "rook",
+            PieceType.BISHOP to "bishop",
+            PieceType.KNIGHT to "knight",
         )
     }
 }
@@ -135,6 +180,8 @@ object ChessTextParser {
         "ладья" to PieceType.ROOK, "ладью" to PieceType.ROOK, "r" to PieceType.ROOK,
         "слон" to PieceType.BISHOP, "слоном" to PieceType.BISHOP, "b" to PieceType.BISHOP,
         "конь" to PieceType.KNIGHT, "конем" to PieceType.KNIGHT, "n" to PieceType.KNIGHT,
+        "queen" to PieceType.QUEEN, "rook" to PieceType.ROOK,
+        "bishop" to PieceType.BISHOP, "knight" to PieceType.KNIGHT,
     )
 
     fun parse(text: String): ParseResult {

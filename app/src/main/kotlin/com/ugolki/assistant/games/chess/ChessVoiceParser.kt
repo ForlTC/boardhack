@@ -41,6 +41,10 @@ object ChessVoiceParser {
         "королева" to PieceType.QUEEN, "королеву" to PieceType.QUEEN,
         "король" to PieceType.KING, "короля" to PieceType.KING, "королем" to PieceType.KING,
         "королём" to PieceType.KING, "царь" to PieceType.KING, "царя" to PieceType.KING,
+        // Английские названия фигур.
+        "pawn" to PieceType.PAWN, "knight" to PieceType.KNIGHT,
+        "bishop" to PieceType.BISHOP, "rook" to PieceType.ROOK,
+        "queen" to PieceType.QUEEN, "king" to PieceType.KING,
     )
 
     private val PROMOTION_WORDS = mapOf(
@@ -48,12 +52,15 @@ object ChessVoiceParser {
         "ладья" to PieceType.ROOK, "ладью" to PieceType.ROOK, "турой" to PieceType.ROOK,
         "слон" to PieceType.BISHOP, "слоном" to PieceType.BISHOP,
         "конь" to PieceType.KNIGHT, "конем" to PieceType.KNIGHT,
+        "queen" to PieceType.QUEEN, "rook" to PieceType.ROOK,
+        "bishop" to PieceType.BISHOP, "knight" to PieceType.KNIGHT,
     )
 
     private val FILLER_WORDS = setOf(
         "на", "в", "во", "с", "со", "и", "ходит", "ходитна", "играет", "берет", "берёт",
         "рубит", "ест", "кушает", "пошел", "пошёл", "идет", "идёт", "съедает", "забирает",
         "наа", "ну", "типа", "короче", "это", "туда", "сюда", "пожалуйста", "давай",
+        "to", "from", "on", "the", "move", "moves", "takes", "captures", "please", "and",
     )
 
     /** Разбирает одну фразу; вторые и дальше квадраты игнорируются. */
@@ -62,10 +69,17 @@ object ChessVoiceParser {
         if (normalized.isEmpty()) return ChessSpokenMove.Failure
 
         // Рокировка — по ключевым словам, квадраты не нужны.
-        val saysCastling = "рокировк" in normalized || "кастлинг" in normalized
+        val saysCastling = "рокировк" in normalized ||
+            "кастлинг" in normalized ||
+            "castl" in normalized
         if (saysCastling) {
-            val short = "коротк" in normalized || "мал" in normalized ||
-                ("длинн" !in normalized && "больш" !in normalized)
+            val short = when {
+                "коротк" in normalized || "мал" in normalized ||
+                    "short" in normalized || "kingside" in normalized -> true
+                "длинн" in normalized || "больш" in normalized ||
+                    "long" in normalized || "queenside" in normalized -> false
+                else -> true
+            }
             return ChessSpokenMove.Castling(short = short)
         }
 
@@ -154,6 +168,14 @@ object ChessVoiceParser {
         "шесть", "шестое" -> 6
         "семь", "седьмое" -> 7
         "восемь", "восьмое" -> 8
+        "one", "first" -> 1
+        "two", "second" -> 2
+        "three", "third" -> 3
+        "four", "fourth" -> 4
+        "five", "fifth" -> 5
+        "six", "sixth" -> 6
+        "seven", "seventh" -> 7
+        "eight", "eighth" -> 8
         else -> null
     }
 

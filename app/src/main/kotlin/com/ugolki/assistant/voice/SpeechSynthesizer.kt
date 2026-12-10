@@ -1,5 +1,7 @@
 package com.ugolki.assistant.voice
 
+import com.ugolki.assistant.i18n.AppLanguage
+
 /**
  * Граница между ViewModel и Android TTS. Реализация — voice/SpeechOutput.kt.
  */
@@ -24,5 +26,7 @@ interface SpeechSynthesizer {
     fun vibrateShort()
     /** Двойная короткая вибрация: ошибка ввода / нелегальный ход. */
     fun vibrateDouble()
+    /** Язык синтеза речи (русский или английский). */
+    fun setLanguage(language: AppLanguage) {}
     fun shutdown()
 }

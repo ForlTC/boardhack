@@ -18,7 +18,7 @@ The app is built from the command line; there is no Android Studio setup.
 - `./gradlew testDebugUnitTest --tests 'com.ugolki.assistant.engine.UgolkiEngineTest.testInitialMovesCount'` — a single test.
 - `./gradlew assembleDebug` — APK at `app/build/outputs/apk/debug/app-debug.apk` (~73 MB).
 - `./gradlew :app:exportApk` — copies the debug APK to `apk/ugolki-debug.apk` (override with `-PapkExportDir=...`).
-- `./gradlew connectedDebugAndroidTest` — installs both APKs on the connected phone and runs the instrumented tests (`EngineBenchmarkTest`, `StockfishBenchTest`, `DraughtsSessionBenchTest`, `DraughtsSpikeTest`).
+- `./gradlew connectedDebugAndroidTest` — installs both APKs on the connected phone and runs the instrumented tests (`EngineBenchmarkTest`, `StockfishBenchTest`, `DraughtsSessionBenchTest`, `DraughtsSpikeTest`, Compose `SettingsScreenTest` and `GameScreenTest`).
 - `./android_sdk/platform-tools/adb logcat -d -s UgolkiBench:I` — benchmark lines from the corners test.
 - `./android_sdk/platform-tools/adb install -r -t app/build/outputs/apk/debug/app-debug.apk` (the `-t` also allows test-only APKs).
 - `./android_sdk/platform-tools/adb devices -l` — the target is a Poco M3 Pro 5G (`M2103K19PG`, `camellian_p_global`), MIUI 14 on Android 12/13.
@@ -157,10 +157,13 @@ search is Stockfish, executed as a separate process from
 `nativeLibraryDir/libstockfish.so` over UCI. The binary is packaged with
 `useLegacyPackaging = true` because Android must extract it to an executable
 file. One process per service, guarded by a `Mutex`; a dead process is restarted
-on the next search. `ChessLevels` maps levels 1-5 to depth caps, Skill Level and
-calibrated `UCI_Elo`; level 5 is full strength. `ChessSession` persists
-`startFen` and replays UCI moves. The editor's FEN is passed through
-`GameStartConfig.startFen`.
+on the next search. `ChessLevels` maps levels 1-5 to a single monotone ladder:
+Skill Level 0/5/10/15/20 plus a search depth cap of 1/2/4/unlimited/unlimited.
+`UCI_LimitStrength` is always `false` and `UCI_Elo` is not used (it overrode
+Skill and broke the ladder). There are no random moves or budget multipliers;
+the user's time budget is passed to Stockfish unchanged, and the engine's move
+is applied as-is. `ChessSession` persists `startFen` and replays UCI moves. The
+editor's FEN is passed through `GameStartConfig.startFen`.
 
 ### Шашки
 
@@ -176,22 +179,58 @@ dedicated single thread. `DraughtsLevels` caps depth at 1/2/3/4/6 for levels
 
 ## Voice, TTS and blind input
 
-- Speech recognition: system `SpeechRecognizer`, `ru-RU`, offline preferred,
+- Speech recognition: system `SpeechRecognizer`, `ru-RU` or `en-US` by the
+  selected language, offline preferred,
   up to 5 results. The mic button and the headset play/pause button toggle
-  continuous listening; after a result or a silence error the ViewModel
-  restarts the recognizer. The user says only the opponent's move, always in
-  the user's frame. Candidates are validated against the session; customizable
-  cancel/repeat commands are checked first. The same "contains" matching works
-  for per-letter and per-digit voice commands: `VoiceCommandExpander` rewrites
-  the recognized phrase (canonical file `эй, би, си, ди, и, эф, джи, аш` and
-  rank `один`…`восемь`) before `resolveVoiceInput`, so the fields typed in
-  settings work for corners, chess and draughts alike (multi-word commands,
-  declensions and punctuation included).
-- TTS: Russian `TextToSpeech`, phrases are configurable in settings. Speech
-  goes to a headset only unless "speak through the phone speaker" is enabled;
+  continuous listening; after a result or an error the ViewModel restarts the
+  recognizer. Android error codes are mapped to typed `VoiceError` values in
+  `MoveRecognizer`, so the recovery policy is pure JVM: `BUSY` retries after
+  1 s, `CLIENT` recreates the recognizer, permission loss stops voice input,
+  and transient audio/network errors back off exponentially up to 5 s. The user
+  says only the opponent's move, always in the user's frame. Candidates are
+  validated against the session; customizable cancel/repeat commands are
+  checked first. The same "contains" matching works for per-letter and
+  per-digit voice commands: `VoiceCommandExpander` rewrites the recognized
+  phrase (canonical file `эй, би, си, ди, и, эф, джи, аш` and rank `один`…`восемь`)
+  before `resolveVoiceInput`, so the fields typed in settings work for corners,
+  chess and draughts alike (multi-word commands, declensions and punctuation
+  included).
+- TTS: `TextToSpeech`, phrases are configurable in settings. The speech
+  language follows the selected interface language (`ru-RU` / `en-US`).
+  Speech goes to a headset only unless "speak through the phone speaker" is enabled;
   the speaker button mutes for the session. A queue keeps phrases from cutting
-  each other off; `speakNow()` interrupts it. Half-duplex: the recognizer is
-  stopped while TTS speaks and resumes afterwards.
+  each other off; `speakNow()` interrupts it. Every phrase has a unique
+  utterance id, its own callback and a watchdog (10-30 s by text length), so a
+  missing `onDone` cannot freeze the queue. Half-duplex: the recognizer is not
+  started while TTS speaks or while phrases are queued, and resumes after the
+  last phrase. `SpeechRecognizer` may only be called from the main thread (its
+  `checkIsCalledFromMainThread` throws otherwise), while TTS callbacks arrive
+  on a binder thread — `SpeechOutput` re-posts them to the main looper and
+  `MoveRecognizer` marshals every call to the main thread. After a phrase the
+  ViewModel also arms a short retry and a 20 s "no callback" watchdog so a lost
+  start cannot leave the mic off forever.
+- Foreground service: `VoiceForegroundService` (type `microphone`) runs while
+  voice input is active, holds a `PARTIAL_WAKE_LOCK` and shows a low-importance,
+  silent notification with a "Выключить" action. The notification is not
+  `ongoing`, so it can be swiped away; the service and microphone keep running
+  (MIUI behavior must be verified on the Poco). Game logic and recognition stay
+  in `GameViewModel`; the ViewModel talks to the service only through the pure
+  `VoiceServiceController` interface, and `MainActivity` starts it only when
+  the activity is visible or the service is already running (Android 14
+  forbids starting a microphone FGS from the background). Permissions
+  (`RECORD_AUDIO`, `BLUETOOTH_CONNECT`, `POST_NOTIFICATIONS`) are requested
+  together at startup. Settings has a "Фоновая работа" section with a
+  battery-optimization radio and a MIUI autostart hint.
+- Headset media button: `MediaButtonController` owns a platform `MediaSession`
+  (handles media buttons) that is active while voice mode is selected, not only
+  while the mic listens — otherwise the first press would turn the mic off and
+  the next one would go to the music player. When the activity is not focused
+  (screen off, app in background), the system routes play/pause/headset-hook/
+  stop keys to the session instead of `dispatchKeyEvent`; Bluetooth AVRCP
+  play/pause/stop commands are handled by `onPlay`/`onPause`/`onStop`. Both
+  paths go through one `toggle()` with a 500 ms de-duplication window. The
+  `UgolkiMedia` log tag prints every received key/command for diagnosing a
+  specific headset.
 - Blind input: two full-screen halves split into eight buttons each (left
   `a…h`, right `1…8`, bottom-up). A button press picks the letter/digit and
   speaks it; the choice can be changed until the half is confirmed. A tap on
@@ -200,12 +239,27 @@ dedicated single thread. `DraughtsLevels` caps depth at 1/2/3/4/6 for levels
   applied at once. Long-press on the left half cancels the input, on the
   right half repeats the last engine move. Confirmation is manual only — the
   former silence timer and `BlindApplyMode.AUTO/CONFIRM` are gone.
-- There is **no foreground service** yet: voice works while the activity is
-  visible. `RECORD_AUDIO`, `BLUETOOTH_CONNECT`, `VIBRATE`,
-  `FOREGROUND_SERVICE*` and `POST_NOTIFICATIONS` are declared; microphone
-  permission is requested at startup. Android 12+/14 background-microphone
-  restrictions and MIUI battery behaviour remain untested because no service
-  starts the microphone.
+
+## Localization
+
+- `i18n/AppLanguage` (RU/EN) and `i18n/AppStrings` with `t(ru, en)`: the English
+  text lives next to the Russian at each call site. `ui/LocalStrings` is the
+  Compose composition local with the current strings.
+- The language is part of `GameUiState.language` and is persisted in DataStore
+  (`language`). The default is English, switching to Russian only when the
+  system language is Russian; Settings has a language radio. The startup
+  language is read synchronously in `MainActivity.onCreate` before the first
+  frame, so the loading screen never flashes Russian. `copyGeneralSettingsFrom`
+  keeps the language when the game changes.
+- Switching updates the UI, the TTS/recognition locale (`ru-RU` / `en-US`),
+  default phrases and commands (only untouched values are replaced, custom ones
+  are kept) and the active plugin immediately.
+- Voice grammars accept both languages: `MoveParser` knows English number words
+  and Latin files, `ChessVoiceParser`/`DraughtsVoiceParser` know English piece
+  and rank words, and `VoiceCommandExpander` uses language-specific canonical
+  words.
+- `GameMenu.items()` order is chess, draughts, corners; the first one (chess) is
+  the default game and the default editor tab.
 
 ## Persistence and settings
 
@@ -220,25 +274,33 @@ positions) restore from `startFen`; old draughts saves without `movesDetailed`
 fall back to `from/to` pairs, and old chess saves that stored FEN in `rulesId`
 are still accepted.
 
-`SettingsScreen` has sections: input mode, TTS, voice commands, phrases,
-"Команды для голоса" (letter and digit commands in two columns, half a screen
-each), difficulty (chess/draughts only; corners uses the time budget) and
-time budget (1-10 s, per game), plus reset-to-defaults. There is no piece-set
-choice: only the SVG Cburnett set is used. Difficulty is applied
-immediately with `setLevel` and saved per game.
+`SettingsScreen` has sections in this order: input mode, TTS, voice commands
+(cancel, repeat, then letter and digit commands in two columns, half a screen
+each), phrases, difficulty (chess/draughts only; corners uses the time budget),
+time budget (1-10 s, per game) and "Фоновая работа" (battery-optimization
+radio showing "Разрешено/Не разрешено", where tapping opens the system screen,
+plus a MIUI autostart hint), plus reset-to-defaults. There is no
+separate "Команды для голоса" heading: letters and digits follow the repeat
+command directly. There is no piece-set choice: only the SVG Cburnett set is
+used. Difficulty is applied immediately with `setLevel` and saved per game.
+A "Как пользоваться" button under the header opens `HelpScreen` with
+expandable sections (basics, voice input, blind input, settings and phrases).
 
 ## Tests and repo state
 
-- `./gradlew test` — **249 JVM tests, 0 failures**. Groups: `UgolkiEngineTest`
+- `./gradlew test` — **273 JVM tests, 0 failures**. Groups: `UgolkiEngineTest`
   (22), `GameSessionTest` (10), `MoveParserTest` (16), `SeatTest` (10),
   `MoveCandidatesTest` (10), `PositionDraftTest` (14), `ChessPositionDraftTest`
   (8), `DraughtsPositionDraftTest` (7), `GameRulesCustomTest` (6),
   `NonStandardRulesTest` (13), `GameRulesRestoreTest` (5), `ChesslibSpikeTest`
   (8), `ChessPluginTest` (10), `ChessSessionTest` (17), `CornersPluginTest`
-  (10), `DraughtsSessionTest` (22), `GameViewModelTest` (18),
-  `BlindInputStateTest` (10), `SpeechTextTest` (4), `MoveEngineTest` (2).
+  (10), `DraughtsSessionTest` (22), `GameViewModelTest` (18), `VoiceFlowTest`
+  (9), `BlindInputStateTest` (10), `SpeechTextTest` (4), `MoveEngineTest` (2),
+  `ChessLevelsTest` (4), `LocalizationTest` (11).
 - Instrumented: `EngineBenchmarkTest` (corners budgets/perft),
-  `StockfishBenchTest`, `DraughtsSessionBenchTest`, `DraughtsSpikeTest`.
+  `StockfishBenchTest` (budgets plus the 1→5 level ladder),
+  `DraughtsSessionBenchTest`, `DraughtsSpikeTest`, and Compose smoke tests
+  `SettingsScreenTest` (section order) and `GameScreenTest` (base screen).
 - Current stage: M4 is implemented and the multi-game work (chess, draughts,
   editor, voice, persistence) is in the tree. Recent commits: `edface9`,
   `80108cd`, `537eaea`, `49a7de2`, `4d77c6f`; the working tree still has
@@ -262,16 +324,18 @@ immediately with `setLevel` and saved per game.
   logic; a test compares them.
 - Chess and draughts depend on native/Python components and are arm64-only.
   There is no x86_64 build for an emulator.
-- There is no foreground service; continuous listening restarts after every
-  recognition and is subject to Android/MIUI background limits.
+- The foreground service keeps the process alive while the screen is off, but
+  MIUI may still kill it; the app only asks for exemption from battery
+  optimization. Continuous listening restarts after every recognition and is
+  subject to Android/MIUI background limits.
 - If the user plays a different move on the physical board than the one the app
   auto-played, the tracked position diverges; only "Новая игра" resets it.
 - Draughts 10x10 variants exist in Python but are deliberately not exposed in
   the UI; `GameUiState.boardSize` still carries the generic field for future
   board sizes.
 - UI appearance and the full on-device voice/engine flow are verified manually
-  on the Poco; JVM tests do not cover Compose rendering or Stockfish/py-draughts
-  execution.
+  on the Poco; the Compose smoke tests only cover the base game screen and the
+  settings order, and JVM tests do not execute Stockfish/py-draughts.
 
 ## Взаимодействие с пользователем
 

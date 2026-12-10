@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -75,7 +76,7 @@ fun BoardView(
     val lastLabel = boardSize - 1
 
     BoxWithConstraints(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("game_board"),
         contentAlignment = Alignment.Center,
     ) {
         val labelSize = 18.dp
@@ -277,9 +278,14 @@ private fun SquareCell(
     val col = userSq % boardSize
     val base = if ((row + col) % 2 == 0) DarkSquare else LightSquare
 
+    val s = LocalStrings.current
     val pieceDescription = when (piece) {
-        null -> "пусто"
-        else -> if (piece.side == ownSide) "ваша шашка" else "шашка соперника"
+        null -> s.t("пусто", "empty")
+        else -> if (piece.side == ownSide) {
+            s.t("ваша шашка", "your piece")
+        } else {
+            s.t("шашка соперника", "opponent's piece")
+        }
     }
     val description = "${seat.userSquareName(engineSq)}, $pieceDescription"
 

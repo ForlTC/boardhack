@@ -1,6 +1,8 @@
 package com.ugolki.assistant.data
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -10,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ugolki.assistant.games.core.GameId
 import com.ugolki.assistant.games.core.SavedGameState
+import com.ugolki.assistant.i18n.AppLanguage
 import com.ugolki.assistant.ui.InputMode
 import com.ugolki.assistant.voice.SpeechPhrases
 import kotlinx.coroutines.flow.first
@@ -27,6 +30,10 @@ const val PREF_VOICE_REPEAT_COMMAND = "voice_repeat_command"
 const val PREF_PHRASES = "voice_phrases"
 const val PREF_TIME_BUDGET_MS = "time_budget_ms"
 const val PREF_EDITOR_DRAFT = "editor_draft"
+const val PREF_LANGUAGE = "language"
+const val PREF_UPDATE_CHECKS_ENABLED = "update_checks_enabled"
+const val PREF_LAST_UPDATE_CHECK_AT = "last_update_check_at"
+const val PREF_LAST_NOTIFIED_UPDATE_TAG = "last_notified_update_tag"
 
 // Настройки общие, партия — своя у каждой игры: ключи "game_<id>_<поле>".
 private const val GAME_KEY_PREFIX = "game_"
@@ -98,6 +105,65 @@ class GameRepository(private val context: Context) {
         }.first()
     }
 
+    /** Язык интерфейса и голоса; null — пользователь ещё не выбирал. */
+    suspend fun saveLanguage(language: AppLanguage) {
+        context.dataStore.edit { preferences ->
+            preferences[stringPreferencesKey(PREF_LANGUAGE)] = language.name
+        }
+    }
+
+    suspend fun loadLanguage(): AppLanguage? {
+        return context.dataStore.data.map { prefs ->
+            AppLanguage.fromStorage(prefs[stringPreferencesKey(PREF_LANGUAGE)])
+        }.first()
+    }
+
+    /** Проверять новые релизы при запуске (по умолчанию включено). */
+    suspend fun loadUpdateChecksEnabled(): Boolean {
+        return context.dataStore.data.map { prefs ->
+            prefs[booleanPreferencesKey(PREF_UPDATE_CHECKS_ENABLED)] ?: true
+        }.first()
+    }
+
+    suspend fun saveUpdateChecksEnabled(enabled: Boolean) {
+        context.dataStore.edit { preferences ->
+            preferences[booleanPreferencesKey(PREF_UPDATE_CHECKS_ENABLED)] = enabled
+        }
+    }
+
+    suspend fun loadLastUpdateCheckAt(): Long {
+        return context.dataStore.data.map { prefs ->
+            prefs[longPreferencesKey(PREF_LAST_UPDATE_CHECK_AT)] ?: 0L
+        }.first()
+    }
+
+    suspend fun saveLastUpdateCheckAt(atMs: Long) {
+        context.dataStore.edit { preferences ->
+            preferences[longPreferencesKey(PREF_LAST_UPDATE_CHECK_AT)] = atMs
+        }
+    }
+
+    suspend fun loadLastNotifiedUpdateTag(): String? {
+        return context.dataStore.data.map { prefs ->
+            prefs[stringPreferencesKey(PREF_LAST_NOTIFIED_UPDATE_TAG)]?.takeIf { it.isNotBlank() }
+        }.first()
+    }
+
+    suspend fun saveLastNotifiedUpdateTag(tag: String) {
+        context.dataStore.edit { preferences ->
+            preferences[stringPreferencesKey(PREF_LAST_NOTIFIED_UPDATE_TAG)] = tag
+        }
+    }
+
+    /** Есть ли сейчас сеть с доступом в интернет (для проверки обновлений). */
+    fun isInternetAvailable(): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
 
     suspend fun saveVoiceCancelCommand(command: String) {
         context.dataStore.edit { preferences ->
@@ -105,9 +171,9 @@ class GameRepository(private val context: Context) {
         }
     }
 
-    suspend fun loadVoiceCancelCommand(): String {
+    suspend fun loadVoiceCancelCommand(default: String = "нет стоп"): String {
         return context.dataStore.data.map { prefs ->
-            prefs[stringPreferencesKey(PREF_VOICE_CANCEL_COMMAND)] ?: "нет стоп"
+            prefs[stringPreferencesKey(PREF_VOICE_CANCEL_COMMAND)] ?: default
         }.first()
     }
 
@@ -117,9 +183,9 @@ class GameRepository(private val context: Context) {
         }
     }
 
-    suspend fun loadVoiceRepeatCommand(): String {
+    suspend fun loadVoiceRepeatCommand(default: String = "ещё раз"): String {
         return context.dataStore.data.map { prefs ->
-            prefs[stringPreferencesKey(PREF_VOICE_REPEAT_COMMAND)] ?: "ещё раз"
+            prefs[stringPreferencesKey(PREF_VOICE_REPEAT_COMMAND)] ?: default
         }.first()
     }
 
@@ -147,11 +213,11 @@ class GameRepository(private val context: Context) {
         }
     }
 
-    suspend fun loadVoicePhrases(): SpeechPhrases {
+    suspend fun loadVoicePhrases(defaults: SpeechPhrases = SpeechPhrases()): SpeechPhrases {
         val raw = context.dataStore.data.map { prefs ->
             prefs[stringPreferencesKey(PREF_PHRASES)] ?: ""
         }.first()
-        if (raw.isBlank()) return SpeechPhrases()
+        if (raw.isBlank()) return defaults
         val values = raw.split("\n").mapNotNull { line ->
             val idx = line.indexOf('\u0001')
             if (idx <= 0) return@mapNotNull null
@@ -159,16 +225,16 @@ class GameRepository(private val context: Context) {
         }.toMap()
         fun field(key: String, default: String) = values[key]?.takeIf { it.isNotBlank() } ?: default
         return SpeechPhrases(
-            askFrom = field("askFrom", SpeechPhrases().askFrom),
-            askTo = field("askTo", SpeechPhrases().askTo),
-            moveApplied = field("moveApplied", SpeechPhrases().moveApplied),
-            moveCancelled = field("moveCancelled", SpeechPhrases().moveCancelled),
-            askApply = field("askApply", SpeechPhrases().askApply),
-            moveImpossible = field("moveImpossible", SpeechPhrases().moveImpossible),
-            inputInterrupted = field("inputInterrupted", SpeechPhrases().inputInterrupted),
-            gameOver = field("gameOver", SpeechPhrases().gameOver),
-            nothingToCancel = field("nothingToCancel", SpeechPhrases().nothingToCancel),
-            noMoveToRepeat = field("noMoveToRepeat", SpeechPhrases().noMoveToRepeat),
+            askFrom = field("askFrom", defaults.askFrom),
+            askTo = field("askTo", defaults.askTo),
+            moveApplied = field("moveApplied", defaults.moveApplied),
+            moveCancelled = field("moveCancelled", defaults.moveCancelled),
+            askApply = field("askApply", defaults.askApply),
+            moveImpossible = field("moveImpossible", defaults.moveImpossible),
+            inputInterrupted = field("inputInterrupted", defaults.inputInterrupted),
+            gameOver = field("gameOver", defaults.gameOver),
+            nothingToCancel = field("nothingToCancel", defaults.nothingToCancel),
+            noMoveToRepeat = field("noMoveToRepeat", defaults.noMoveToRepeat),
             letterCommands = parseCommands(field("letterCommands", "")),
             digitCommands = parseCommands(field("digitCommands", "")),
         )

@@ -1,5 +1,7 @@
 package com.ugolki.assistant.voice
 
+import com.ugolki.assistant.i18n.AppLanguage
+
 /**
  * Голосовые реплики приложения. Пользователь может изменить каждую
  * в настройках; пустая реплика не произносится. Шаблон [MOVE_TOKEN]
@@ -33,5 +35,26 @@ data class SpeechPhrases(
 ) {
     companion object {
         const val MOVE_TOKEN = "{ход}"
+
+        /** Тот же токен в английских репликах: {move}. */
+        const val MOVE_TOKEN_EN = "{move}"
+
+        /** Реплики по умолчанию для языка интерфейса. */
+        fun defaults(language: AppLanguage): SpeechPhrases =
+            when (language) {
+                AppLanguage.RU -> SpeechPhrases()
+                AppLanguage.EN -> SpeechPhrases(
+                    askFrom = "From",
+                    askTo = "To",
+                    moveApplied = "Move $MOVE_TOKEN_EN applied.",
+                    moveCancelled = "Move $MOVE_TOKEN_EN cancelled.",
+                    askApply = "Apply move $MOVE_TOKEN_EN?",
+                    moveImpossible = "That move is not possible.",
+                    inputInterrupted = "Input interrupted.",
+                    gameOver = "Game over.",
+                    nothingToCancel = "Nothing to cancel",
+                    noMoveToRepeat = "No move to repeat yet",
+                )
+            }
     }
 }

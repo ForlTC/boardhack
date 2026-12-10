@@ -75,6 +75,7 @@ fun PositionEditor(
     BackHandler(onBack = onBack)
 
     var game by remember { mutableStateOf(currentGame) }
+    val s = LocalStrings.current
 
     Column(
         modifier = Modifier
@@ -84,13 +85,13 @@ fun PositionEditor(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        ScreenHeader(title = "Редактор позиции", onBack = onBack)
+        ScreenHeader(title = s.t("Редактор позиции", "Position editor"), onBack = onBack)
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        EditorSectionTitle("Игра")
+        EditorSectionTitle(s.t("Игра", "Game"))
         GameSwitchRow(
-            items = GameMenu.items(),
+            items = GameMenu.items(s.language),
             selected = game,
             onSelect = { game = it },
         )
@@ -119,6 +120,7 @@ private fun CornersEditor(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var hintMessage by remember { mutableStateOf<String?>(null) }
     var touched by remember { mutableStateOf(false) }
+    val s = LocalStrings.current
 
     // Любое изменение сразу уходит в сохранение: черновик не должен теряться
     // при закрытии редактора, смене игры или начале партии.
@@ -139,7 +141,7 @@ private fun CornersEditor(
     val whiteEnabled = !(draft.mirrorEnabled && userPiece == BLACK_MAN)
     val blackEnabled = !(draft.mirrorEnabled && userPiece == WHITE_MAN)
 
-    EditorSectionTitle("Ставить шашку:")
+    EditorSectionTitle(s.t("Ставить шашку:", "Place piece:"))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -149,22 +151,25 @@ private fun CornersEditor(
             enabled = whiteEnabled,
             onClick = { applyDraft(draft.setPlacingPiece(WHITE_MAN)) },
         )
-        Text(text = "Белые", color = MaterialTheme.colorScheme.onSurface)
+        Text(text = s.t("Белые", "White"), color = MaterialTheme.colorScheme.onSurface)
         Spacer(modifier = Modifier.width(24.dp))
         RadioButton(
             selected = draft.placingPiece == BLACK_MAN,
             enabled = blackEnabled,
             onClick = { applyDraft(draft.setPlacingPiece(BLACK_MAN)) },
         )
-        Text(text = "Чёрные", color = MaterialTheme.colorScheme.onSurface)
+        Text(text = s.t("Чёрные", "Black"), color = MaterialTheme.colorScheme.onSurface)
     }
 
     Spacer(modifier = Modifier.height(8.dp))
     Text(
         text = when (userPiece) {
-            WHITE_MAN -> "Вы играете белыми"
-            BLACK_MAN -> "Вы играете чёрными"
-            else -> "Первая шашка в нижней половине определит ваш цвет"
+            WHITE_MAN -> s.t("Вы играете белыми", "You play white")
+            BLACK_MAN -> s.t("Вы играете чёрными", "You play black")
+            else -> s.t(
+                "Первая шашка в нижней половине определит ваш цвет",
+                "The first piece in the bottom half sets your color",
+            )
         },
         style = MaterialTheme.typography.bodyMedium,
         color = if (userPiece != null) {
@@ -185,13 +190,13 @@ private fun CornersEditor(
             onCheckedChange = { applyDraft(draft.setMirrorEnabled(it)) },
         )
         Text(
-            text = "Зеркальная расстановка",
+            text = s.t("Зеркальная расстановка", "Mirrored setup"),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            text = if (draft.mirrorEnabled) "вкл." else "выкл.",
+            text = if (draft.mirrorEnabled) s.t("вкл.", "on") else s.t("выкл.", "off"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -201,11 +206,19 @@ private fun CornersEditor(
 
     Text(
         text = if (draft.mirrorEnabled) {
-            "Свои шашки ставьте в нижней половине — соперник " +
-                "расставится зеркально. Подсвечена ваша цель."
+            s.t(
+                "Свои шашки ставьте в нижней половине — соперник " +
+                    "расставится зеркально. Подсвечена ваша цель.",
+                "Place your pieces in the bottom half; the opponent is set up " +
+                    "mirrored. Your target is highlighted.",
+            )
         } else {
-            "Свои шашки — в нижней половине, соперника — в верхней. " +
-                "Подсвечены клетки, куда должны прийти ваши шашки."
+            s.t(
+                "Свои шашки — в нижней половине, соперника — в верхней. " +
+                    "Подсвечены клетки, куда должны прийти ваши шашки.",
+                "Your pieces go in the bottom half, the opponent's in the top. " +
+                    "Squares your pieces should reach are highlighted.",
+            )
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -225,8 +238,12 @@ private fun CornersEditor(
         onSquareClick = { userSq ->
             val next = draft.toggleSquare(userSq)
             if (next == draft) {
-                hintMessage = "Свою шашку ставьте в нижнюю половину, " +
-                    "соперника — в верхнюю. Цвет задаёт первая шашка внизу."
+                hintMessage = s.t(
+                    "Свою шашку ставьте в нижнюю половину, " +
+                        "соперника — в верхнюю. Цвет задаёт первая шашка внизу.",
+                    "Place your piece in the bottom half, the opponent's in the " +
+                        "top. The first piece at the bottom sets the color.",
+                )
             } else {
                 hintMessage = null
                 applyDraft(next)
@@ -247,7 +264,10 @@ private fun CornersEditor(
         onStart = {
             val seat = draft.userSeat
             if (seat == null || !draft.canStart()) {
-                errorMessage = "Поставьте хотя бы по одной шашке каждой стороны"
+                errorMessage = s.t(
+                    "Поставьте хотя бы по одной шашке каждой стороны",
+                    "Place at least one piece for each side",
+                )
             } else {
                 errorMessage = null
                 applyDraft(draft)
@@ -272,6 +292,7 @@ private fun ChessEditor(
     var draft by remember { mutableStateOf(ChessPositionDraft()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var touched by remember { mutableStateOf(false) }
+    val s = LocalStrings.current
 
     val applyDraft: (ChessPositionDraft) -> Unit = { next ->
         draft = next
@@ -286,7 +307,7 @@ private fun ChessEditor(
         }
     }
 
-    EditorSectionTitle("Фигура")
+    EditorSectionTitle(s.t("Фигура", "Piece"))
     ChessPiecePalette(
         selected = draft.placing,
         onSelect = { applyDraft(draft.setPlacing(it)) },
@@ -294,7 +315,7 @@ private fun ChessEditor(
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    EditorSectionTitle("Вы играете за")
+    EditorSectionTitle(s.t("Вы играете за", "You play"))
     SideChoice(
         side = draft.userSide,
         onSelect = { applyDraft(draft.setUserSide(it)) },
@@ -302,7 +323,7 @@ private fun ChessEditor(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    EditorSectionTitle("Первый ход")
+    EditorSectionTitle(s.t("Первый ход", "First move"))
     SideChoice(
         side = draft.sideToMove,
         onSelect = { applyDraft(draft.setSideToMove(it)) },
@@ -319,13 +340,13 @@ private fun ChessEditor(
             onCheckedChange = { applyDraft(draft.setMirrorEnabled(it)) },
         )
         Text(
-            text = "Зеркальная расстановка",
+            text = s.t("Зеркальная расстановка", "Mirrored setup"),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            text = if (draft.mirrorEnabled) "вкл." else "выкл.",
+            text = if (draft.mirrorEnabled) s.t("вкл.", "on") else s.t("выкл.", "off"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -334,8 +355,12 @@ private fun ChessEditor(
     Spacer(modifier = Modifier.height(16.dp))
 
     Text(
-        text = "Нажмите на клетку, чтобы поставить выбранную фигуру; " +
-            "повторное нажатие убирает её. Нужно ровно по одному королю.",
+        text = s.t(
+            "Нажмите на клетку, чтобы поставить выбранную фигуру; " +
+                "повторное нажатие убирает её. Нужно ровно по одному королю.",
+            "Tap a square to place the selected piece; tap again to remove it. " +
+                "Exactly one king per side is required.",
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -356,7 +381,7 @@ private fun ChessEditor(
 
     Spacer(modifier = Modifier.height(16.dp))
 
-    EditorSectionTitle("Права рокировки")
+    EditorSectionTitle(s.t("Права рокировки", "Castling rights"))
     CastlingRow(
         whiteKingSide = draft.whiteKingSide,
         whiteQueenSide = draft.whiteQueenSide,
@@ -376,7 +401,7 @@ private fun ChessEditor(
             applyDraft(draft.clearPieces())
         },
         onStart = {
-            val error = draft.validationError()
+            val error = draft.validationError(s.language)
             if (error != null) {
                 errorMessage = error
             } else {
@@ -451,10 +476,11 @@ private fun CastlingRow(
     onBlackKingSide: (Boolean) -> Unit,
     onBlackQueenSide: (Boolean) -> Unit,
 ) {
-    CheckRow("Белые: короткая", whiteKingSide, onWhiteKingSide)
-    CheckRow("Белые: длинная", whiteQueenSide, onWhiteQueenSide)
-    CheckRow("Чёрные: короткая", blackKingSide, onBlackKingSide)
-    CheckRow("Чёрные: длинная", blackQueenSide, onBlackQueenSide)
+    val s = LocalStrings.current
+    CheckRow(s.t("Белые: короткая", "White: kingside"), whiteKingSide, onWhiteKingSide)
+    CheckRow(s.t("Белые: длинная", "White: queenside"), whiteQueenSide, onWhiteQueenSide)
+    CheckRow(s.t("Чёрные: короткая", "Black: kingside"), blackKingSide, onBlackKingSide)
+    CheckRow(s.t("Чёрные: длинная", "Black: queenside"), blackQueenSide, onBlackQueenSide)
 }
 
 // ── Шашки ───────────────────────────────────────────────────────
@@ -469,6 +495,7 @@ private fun DraughtsEditor(
     var draft by remember { mutableStateOf(DraughtsPositionDraft()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var touched by remember { mutableStateOf(false) }
+    val s = LocalStrings.current
 
     val applyDraft: (DraughtsPositionDraft) -> Unit = { next ->
         draft = next
@@ -483,10 +510,10 @@ private fun DraughtsEditor(
         }
     }
 
-    EditorSectionTitle("Разновидность")
+    EditorSectionTitle(s.t("Разновидность", "Variant"))
     DraughtsVariants.SUPPORTED_8X8.forEach { id ->
         RadioLine(
-            label = DraughtsVariants.DISPLAY[id] ?: id,
+            label = DraughtsVariants.displayName(id, s.language),
             selected = draft.variant == id,
             onClick = { applyDraft(draft.setVariant(id)) },
         )
@@ -494,7 +521,7 @@ private fun DraughtsEditor(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    EditorSectionTitle("Ставить фигуру")
+    EditorSectionTitle(s.t("Ставить фигуру", "Place piece"))
     DraughtsPieceChoice(
         selected = draft.placing,
         onSelect = { applyDraft(draft.setPlacing(it)) },
@@ -502,7 +529,7 @@ private fun DraughtsEditor(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    EditorSectionTitle("Вы играете за")
+    EditorSectionTitle(s.t("Вы играете за", "You play"))
     SideChoice(
         side = draft.userSide,
         onSelect = { applyDraft(draft.setUserSide(it)) },
@@ -510,7 +537,7 @@ private fun DraughtsEditor(
 
     Spacer(modifier = Modifier.height(12.dp))
 
-    EditorSectionTitle("Первый ход")
+    EditorSectionTitle(s.t("Первый ход", "First move"))
     SideChoice(
         side = draft.sideToMove,
         onSelect = { applyDraft(draft.setSideToMove(it)) },
@@ -527,13 +554,13 @@ private fun DraughtsEditor(
             onCheckedChange = { applyDraft(draft.setMirrorEnabled(it)) },
         )
         Text(
-            text = "Зеркальная расстановка",
+            text = s.t("Зеркальная расстановка", "Mirrored setup"),
             style = MaterialTheme.typography.titleMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            text = if (draft.mirrorEnabled) "вкл." else "выкл.",
+            text = if (draft.mirrorEnabled) s.t("вкл.", "on") else s.t("выкл.", "off"),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -542,8 +569,12 @@ private fun DraughtsEditor(
     Spacer(modifier = Modifier.height(16.dp))
 
     Text(
-        text = "Шашки ставятся только на тёмные клетки. На последней " +
-            "линии шашка должна быть дамкой.",
+        text = s.t(
+            "Шашки ставятся только на тёмные клетки. На последней " +
+                "линии шашка должна быть дамкой.",
+            "Draughts go on dark squares only. On the last rank a piece " +
+                "must be a king.",
+        ),
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -570,7 +601,7 @@ private fun DraughtsEditor(
             applyDraft(draft.clearPieces())
         },
         onStart = {
-            val error = draft.validationError()
+            val error = draft.validationError(s.language)
             if (error != null) {
                 errorMessage = error
             } else {
@@ -589,11 +620,12 @@ private fun DraughtsPieceChoice(
     selected: PieceView,
     onSelect: (PieceView) -> Unit,
 ) {
+    val s = LocalStrings.current
     val options = listOf(
-        PieceView(PieceType.MAN, WHITE) to "Белая шашка",
-        PieceView(PieceType.DAMKA, WHITE) to "Белая дамка",
-        PieceView(PieceType.MAN, BLACK) to "Чёрная шашка",
-        PieceView(PieceType.DAMKA, BLACK) to "Чёрная дамка",
+        PieceView(PieceType.MAN, WHITE) to s.t("Белая шашка", "White man"),
+        PieceView(PieceType.DAMKA, WHITE) to s.t("Белая дамка", "White king"),
+        PieceView(PieceType.MAN, BLACK) to s.t("Чёрная шашка", "Black man"),
+        PieceView(PieceType.DAMKA, BLACK) to s.t("Чёрная дамка", "Black king"),
     )
     options.forEach { (piece, label) ->
         Row(
@@ -636,15 +668,16 @@ private fun PieceDot(piece: PieceView) {
 
 @Composable
 private fun SideChoice(side: Int, onSelect: (Int) -> Unit) {
+    val s = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RadioButton(selected = side == WHITE, onClick = { onSelect(WHITE) })
-        Text(text = "Белые", color = MaterialTheme.colorScheme.onSurface)
+        Text(text = s.t("Белые", "White"), color = MaterialTheme.colorScheme.onSurface)
         Spacer(modifier = Modifier.width(24.dp))
         RadioButton(selected = side == BLACK, onClick = { onSelect(BLACK) })
-        Text(text = "Чёрные", color = MaterialTheme.colorScheme.onSurface)
+        Text(text = s.t("Чёрные", "Black"), color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -674,15 +707,16 @@ private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Uni
 
 @Composable
 private fun EditorActions(onReset: () -> Unit, onStart: () -> Unit) {
+    val s = LocalStrings.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedButton(onClick = onReset, modifier = Modifier.weight(1f)) {
-            Text("Сбросить")
+            Text(s.t("Сбросить", "Reset"))
         }
         Button(onClick = onStart, modifier = Modifier.weight(1f)) {
-            Text("Начать игру")
+            Text(s.t("Начать игру", "Start game"))
         }
     }
 }

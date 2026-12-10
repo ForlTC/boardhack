@@ -147,19 +147,33 @@ data class DraughtsPositionDraft(
     }
 
     /** null — позицию можно начинать; иначе текст ошибки для UI. */
-    fun validationError(): String? {
-        if (cells.none { it?.side == WHITE }) return "Поставьте хотя бы одну белую шашку"
-        if (cells.none { it?.side == BLACK }) return "Поставьте хотя бы одну чёрную шашку"
+    fun validationError(
+        language: com.ugolki.assistant.i18n.AppLanguage =
+            com.ugolki.assistant.i18n.AppLanguage.RU,
+    ): String? {
+        val en = language == com.ugolki.assistant.i18n.AppLanguage.EN
+        if (cells.none { it?.side == WHITE }) {
+            return if (en) "Place at least one white piece" else "Поставьте хотя бы одну белую шашку"
+        }
+        if (cells.none { it?.side == BLACK }) {
+            return if (en) "Place at least one black piece" else "Поставьте хотя бы одну чёрную шашку"
+        }
 
         for (sq in 0 until 64) {
             val piece = cells[sq] ?: continue
-            if (!isDark(sq)) return "Шашки могут стоять только на тёмных клетках"
+            if (!isDark(sq)) {
+                return if (en) "Pieces can stand on dark squares only" else "Шашки могут стоять только на тёмных клетках"
+            }
             if (piece.type == PieceType.MAN) {
                 val rank = sq / 8
                 if ((piece.side == WHITE && rank == 7) ||
                     (piece.side == BLACK && rank == 0)
                 ) {
-                    return "На последней линии шашка должна быть дамкой"
+                    return if (en) {
+                        "A piece on the last rank must be a king"
+                    } else {
+                        "На последней линии шашка должна быть дамкой"
+                    }
                 }
             }
         }

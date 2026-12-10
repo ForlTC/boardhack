@@ -54,6 +54,9 @@ object MoveParser {
         "два" to 2, "две" to 2,
         "три" to 3, "четыре" to 4, "пять" to 5,
         "шесть" to 6, "семь" to 7, "восемь" to 8, "девять" to 9,
+        // Английские числительные: распознавание в английской локали.
+        "zero" to 0, "one" to 1, "two" to 2, "three" to 3, "four" to 4,
+        "five" to 5, "six" to 6, "seven" to 7, "eight" to 8, "nine" to 9,
     )
 
     private val TEENS = mapOf(
@@ -62,12 +65,18 @@ object MoveParser {
         "четырнадцать" to 14, "пятнадцать" to 15, "шестнадцать" to 16,
         "семнадцать" to 17, "восемнадцать" to 18,
         "девятнадцать" to 19,
+        "ten" to 10, "eleven" to 11, "twelve" to 12, "thirteen" to 13,
+        "fourteen" to 14, "fifteen" to 15, "sixteen" to 16,
+        "seventeen" to 17, "eighteen" to 18, "nineteen" to 19,
     )
 
     private val TENS = mapOf(
         "двадцать" to 20, "тридцать" to 30, "сорок" to 40,
         "пятьдесят" to 50, "шестьдесят" to 60, "семьдесят" to 70,
         "восемьдесят" to 80, "девяносто" to 90,
+        "twenty" to 20, "thirty" to 30, "forty" to 40,
+        "fifty" to 50, "sixty" to 60, "seventy" to 70,
+        "eighty" to 80, "ninety" to 90,
     )
 
     fun parse(input: String): ParseResult {
@@ -171,6 +180,9 @@ object MoveParser {
         "аш" to 7, "ха" to 7, "хэ" to 7, "хе" to 7, "зэ" to 7,
         "х" to 7, "ш" to 7, "эйч" to 7, "ашь" to 7, "h" to 7,
         "ash" to 7, "aitch" to 7,
+        // Латинские буквы: английское распознавание называет их как есть.
+        "a" to 0, "b" to 1, "c" to 2, "d" to 3,
+        "e" to 4, "f" to 5, "g" to 6,
     )
 
     /**

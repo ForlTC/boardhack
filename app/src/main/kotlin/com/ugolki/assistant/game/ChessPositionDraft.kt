@@ -177,16 +177,28 @@ data class ChessPositionDraft(
             cells[rookSq] == PieceView(PieceType.ROOK, side)
 
     /** null — позицию можно начинать; иначе текст ошибки для UI. */
-    fun validationError(): String? {
+    fun validationError(
+        language: com.ugolki.assistant.i18n.AppLanguage =
+            com.ugolki.assistant.i18n.AppLanguage.RU,
+    ): String? {
+        val en = language == com.ugolki.assistant.i18n.AppLanguage.EN
         val whiteKings = cells.count { it?.type == PieceType.KING && it.side == WHITE }
         val blackKings = cells.count { it?.type == PieceType.KING && it.side == BLACK }
-        if (whiteKings != 1) return "На доске должен быть ровно один белый король"
-        if (blackKings != 1) return "На доске должен быть ровно один чёрный король"
+        if (whiteKings != 1) {
+            return if (en) "Exactly one white king is required" else "На доске должен быть ровно один белый король"
+        }
+        if (blackKings != 1) {
+            return if (en) "Exactly one black king is required" else "На доске должен быть ровно один чёрный король"
+        }
 
         for (rank in listOf(0, 7)) {
             for (file in 0..7) {
                 if (cells[rank * 8 + file]?.type == PieceType.PAWN) {
-                    return "Пешки не могут стоять на первой или последней линии"
+                    return if (en) {
+                        "Pawns cannot stand on the first or last rank"
+                    } else {
+                        "Пешки не могут стоять на первой или последней линии"
+                    }
                 }
             }
         }
@@ -195,7 +207,7 @@ data class ChessPositionDraft(
         try {
             Board().loadFromFen(fen)
         } catch (_: Exception) {
-            return "Позиция не проходит проверку FEN"
+            return if (en) "The position fails FEN validation" else "Позиция не проходит проверку FEN"
         }
         // chesslib уже проверил структуру; осталось убедиться, что сторона,
         // которая не ходит, не оставлена под шахом.
@@ -205,10 +217,14 @@ data class ChessPositionDraft(
         val otherBoard = try {
             Board().also { it.loadFromFen(fields.joinToString(" ")) }
         } catch (_: Exception) {
-            return "Позиция не проходит проверку FEN"
+            return if (en) "The position fails FEN validation" else "Позиция не проходит проверку FEN"
         }
         if (otherBoard.isKingAttacked) {
-            return "Сторона, которая не ходит, не может быть под шахом"
+            return if (en) {
+                "The side not to move cannot be in check"
+            } else {
+                "Сторона, которая не ходит, не может быть под шахом"
+            }
         }
         return null
     }

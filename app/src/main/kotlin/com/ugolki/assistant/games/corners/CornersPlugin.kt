@@ -21,6 +21,7 @@ import com.ugolki.assistant.games.core.GameStartConfig
 import com.ugolki.assistant.games.core.RulesPresetOption
 import com.ugolki.assistant.games.core.SavedGameState
 import com.ugolki.assistant.games.core.UiMove
+import com.ugolki.assistant.i18n.AppLanguage
 
 /**
  * Плагин уголков: существующие правила, сессия и движок без изменений,
@@ -32,9 +33,16 @@ class CornersPlugin(
 ) : GamePlugin {
 
     override val id: GameId = GameId.CORNERS
-    override val displayName: String = GameId.CORNERS.displayName
+    override val displayName: String = GameId.CORNERS.displayName()
     override val boardSize: Int = 8
     override val available: Boolean = true
+
+    /** Язык реплик и сообщений; задаётся из GameViewModel. */
+    private var language: AppLanguage = AppLanguage.RU
+
+    override fun configureLanguage(language: AppLanguage) {
+        this.language = language
+    }
 
     override fun startSession(config: GameStartConfig): GameSessionPort {
         val rules = resolveRules(config.rulesId, config.startCells) ?: GameRules.STANDARD
@@ -68,18 +76,38 @@ class CornersPlugin(
     }
 
     override fun parseErrorMessage(error: ParseError): String = when (error) {
-        ParseError.EMPTY -> "Введите ход, например b2 b4"
-        ParseError.WRONG_NUMBER_COUNT -> "Нужны две клетки: например b2 b4 или 6 1 6 2"
-        ParseError.COORDINATE_OUT_OF_RANGE -> "Строка и столбец — от 1 до 8"
-        ParseError.UNKNOWN_TOKEN -> "Не понял ход. Пример: b2 b4 или 6 1 6 2"
-        ParseError.MIXED_FORMATS -> "Смешаны два формата. Используйте b2 b4 или 6 1 6 2"
+        ParseError.EMPTY -> if (language == AppLanguage.EN) {
+            "Enter a move, for example b2 b4"
+        } else {
+            "Введите ход, например b2 b4"
+        }
+        ParseError.WRONG_NUMBER_COUNT -> if (language == AppLanguage.EN) {
+            "Two squares are needed: e.g. b2 b4 or 6 1 6 2"
+        } else {
+            "Нужны две клетки: например b2 b4 или 6 1 6 2"
+        }
+        ParseError.COORDINATE_OUT_OF_RANGE -> if (language == AppLanguage.EN) {
+            "Rank and file are 1 to 8"
+        } else {
+            "Строка и столбец — от 1 до 8"
+        }
+        ParseError.UNKNOWN_TOKEN -> if (language == AppLanguage.EN) {
+            "Could not understand the move. Example: b2 b4 or 6 1 6 2"
+        } else {
+            "Не понял ход. Пример: b2 b4 или 6 1 6 2"
+        }
+        ParseError.MIXED_FORMATS -> if (language == AppLanguage.EN) {
+            "Two formats are mixed. Use b2 b4 or 6 1 6 2"
+        } else {
+            "Смешаны два формата. Используйте b2 b4 или 6 1 6 2"
+        }
     }
 
     override fun moveNotation(move: UiMove, seat: Seat): String =
         Move(move.from, move.to).toUserNotation(seat)
 
     override fun moveSpeechText(move: UiMove, seat: Seat): String =
-        Move(move.from, move.to).toSpeechText(seat)
+        Move(move.from, move.to).toSpeechText(seat, language)
 
     override fun legalTargetCells(session: GameSessionPort, side: Int): Set<Int> {
         val rules = (session as? CornersGameSessionAdapter)?.session?.rules ?: return emptySet()
@@ -87,7 +115,7 @@ class CornersPlugin(
     }
 
     override fun presetOptions(): List<RulesPresetOption> =
-        RulesPresets.all().map { (label, rules) -> RulesPresetOption(label, rules) }
+        RulesPresets.all(language).map { (label, rules) -> RulesPresetOption(label, rules) }
 
     override fun defaultRulesId(): String = GameRules.STANDARD.id
 
@@ -97,7 +125,7 @@ class CornersPlugin(
             val cells = startCells ?: return null
             return runCatching { GameRules.customFromBoard(boardFromCells(cells)) }.getOrNull()
         }
-        return RulesPresets.all().firstOrNull { it.second.id == rulesId }?.second
+        return RulesPresets.all(language).firstOrNull { it.second.id == rulesId }?.second
             ?: if (rulesId == "standard") GameRules.STANDARD else null
     }
 }

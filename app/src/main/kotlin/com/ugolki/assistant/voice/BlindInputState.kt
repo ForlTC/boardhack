@@ -41,6 +41,9 @@ data class BlindInputState(
     val error: String? = null,
     /** Сколько групп закрыто всего — по приращению ViewModel включает вибро. */
     val digitsSaved: Int = 0,
+    /** Язык сообщений об ошибке. */
+    val language: com.ugolki.assistant.i18n.AppLanguage =
+        com.ugolki.assistant.i18n.AppLanguage.RU,
 ) {
 
     /** Собранные координаты (0-based, в системе пользователя), если все есть. */
@@ -111,7 +114,7 @@ data class BlindInputState(
     }
 
     /** Полный сброс состояния. */
-    fun reset(): BlindInputState = BlindInputState()
+    fun reset(): BlindInputState = BlindInputState(language = language)
 
     private fun saveCurrentDigit(): BlindInputState = when (phase) {
         BlindPhase.FROM_COL -> copy(fromCol = currentDigit, currentDigit = 0, digitsSaved = digitsSaved + 1)
@@ -126,16 +129,23 @@ data class BlindInputState(
         BlindPhase.FROM_ROW -> if (fromCol != null && fromRow != null) {
             copy(phase = BlindPhase.TO_COL, error = null)
         } else {
-            copy(phase = BlindPhase.ERROR, error = "Неполный ход. Начните заново.")
+            copy(phase = BlindPhase.ERROR, error = incompleteMoveError())
         }
         BlindPhase.TO_COL -> copy(phase = BlindPhase.TO_ROW, error = null)
         BlindPhase.TO_ROW -> if (toCol != null && toRow != null) {
             copy(phase = BlindPhase.COMMITTED, error = null)
         } else {
-            copy(phase = BlindPhase.ERROR, error = "Неполный ход. Начните заново.")
+            copy(phase = BlindPhase.ERROR, error = incompleteMoveError())
         }
         else -> this
     }
+
+    private fun incompleteMoveError(): String =
+        if (language == com.ugolki.assistant.i18n.AppLanguage.EN) {
+            "Incomplete move. Start over."
+        } else {
+            "Неполный ход. Начните заново."
+        }
 
     private fun setDigit(value: Int): BlindInputState = when (phase) {
         BlindPhase.FROM_COL -> copy(fromCol = value, currentDigit = value, error = null)

@@ -95,6 +95,9 @@ interface GamePlugin {
 
     /** Уровень сложности игры; уголки управляют бюджетом времени иначе. */
     fun configureLevel(level: Int) {}
+
+    /** Язык интерфейса и озвучки: реплики ходов и тексты ошибок. */
+    fun configureLanguage(language: com.ugolki.assistant.i18n.AppLanguage) {}
 }
 
 /** Пресет расстановки — наследие уголков (диалог «Новая игра»). */

@@ -17,7 +17,7 @@ sealed interface DraughtsSpokenMove {
     data object Failure : DraughtsSpokenMove
 }
 
-/** Таблица русских слов-цифр 1..8 для отдельного токена. */
+/** Таблица слов-цифр 1..8 для отдельного токена (русские и английские). */
 internal val RANK_WORDS = mapOf(
     "один" to 1, "одна" to 1, "первая" to 1,
     "два" to 2, "две" to 2, "вторая" to 2,
@@ -27,6 +27,14 @@ internal val RANK_WORDS = mapOf(
     "шесть" to 6, "шестая" to 6,
     "семь" to 7, "седьмая" to 7,
     "восемь" to 8, "восьмая" to 8,
+    "one" to 1, "first" to 1,
+    "two" to 2, "second" to 2,
+    "three" to 3, "third" to 3,
+    "four" to 4, "fourth" to 4,
+    "five" to 5, "fifth" to 5,
+    "six" to 6, "sixth" to 6,
+    "seven" to 7, "seventh" to 7,
+    "eight" to 8, "eighth" to 8,
 )
 
 /** Файлы: латиница + кириллические близнецы (шашечная традиция а-з). */
@@ -95,23 +103,32 @@ object DraughtsVoiceParser {
 
     private const val DAMKA_WORD = "дамка"
     private const val DAMKA_WORD_ALT = "дамку"
+    private const val KING_WORD = "king"
 
     private val FILLER = setOf(
         "на", "в", "во", "и", "с", "ходит", "идет", "пошел", "берет", "рубит",
         "ест", "через", "ну", "типа", "короче", "это", "пожалуйста", "давай",
+        "to", "from", "through", "on", "the", "and", "takes", "captures",
+        "moves", "please",
     )
 
     fun parse(text: String): DraughtsSpokenMove {
         val normalized = text.lowercase().replace('ё', 'е').trim()
         if (normalized.isBlank()) return DraughtsSpokenMove.Failure
 
-        val damkaOnly = DAMKA_WORD in normalized || DAMKA_WORD_ALT in normalized
+        val damkaOnly = DAMKA_WORD in normalized ||
+            DAMKA_WORD_ALT in normalized ||
+            KING_WORD in normalized
         val tokens = normalized.split(Regex("[^a-zа-я\\d]+")).filter { it.isNotBlank() }
         val squares = mutableListOf<Int>()
         var pendingFile = -1
 
         for (token in tokens) {
-            if (token in FILLER || token == DAMKA_WORD || token == DAMKA_WORD_ALT) continue
+            if (token in FILLER || token == DAMKA_WORD ||
+                token == DAMKA_WORD_ALT || token == KING_WORD
+            ) {
+                continue
+            }
 
             // Слитная запись «h2», «аш2», «хэ4» (распознаватель часто не
             // разделяет столбец и ряд пробелом).

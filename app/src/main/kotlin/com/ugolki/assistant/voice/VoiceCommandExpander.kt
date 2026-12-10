@@ -1,5 +1,7 @@
 package com.ugolki.assistant.voice
 
+import com.ugolki.assistant.i18n.AppLanguage
+
 /**
  * Подстановка пользовательских команд букв и цифр в распознанную фразу.
  *
@@ -40,12 +42,37 @@ object VoiceCommandExpander {
         "8" to "восемь",
     )
 
+    /** Английские канонические имена: буквы и числительные как есть. */
+    private val FILE_WORDS_EN: Map<String, String> =
+        ('a'..'h').associate { it.toString() to it.toString() }
+
+    private val RANK_WORDS_EN: Map<String, String> = mapOf(
+        "1" to "one",
+        "2" to "two",
+        "3" to "three",
+        "4" to "four",
+        "5" to "five",
+        "6" to "six",
+        "7" to "seven",
+        "8" to "eight",
+    )
+
+    fun fileWords(language: AppLanguage): Map<String, String> =
+        if (language == AppLanguage.EN) FILE_WORDS_EN else FILE_WORDS
+
+    fun rankWords(language: AppLanguage): Map<String, String> =
+        if (language == AppLanguage.EN) RANK_WORDS_EN else RANK_WORDS
+
     /**
      * Раскрывает пользовательские команды в каждой распознанной фразе.
      * Результат — исходные фразы плюс раскрытые варианты.
      */
-    fun expand(results: List<String>, phrases: SpeechPhrases): List<String> {
-        val commands = commands(phrases)
+    fun expand(
+        results: List<String>,
+        phrases: SpeechPhrases,
+        language: AppLanguage = AppLanguage.RU,
+    ): List<String> {
+        val commands = commands(phrases, language)
         if (commands.isEmpty()) return results
 
         val out = LinkedHashSet<String>()
@@ -77,16 +104,21 @@ object VoiceCommandExpander {
      * по количеству слов — длинная команда имеет приоритет над короткой,
      * иначе «бэ два» съелось бы как «бэ».
      */
-    private fun commands(phrases: SpeechPhrases): List<Pair<List<String>, String>> {
+    private fun commands(
+        phrases: SpeechPhrases,
+        language: AppLanguage,
+    ): List<Pair<List<String>, String>> {
+        val fileWords = fileWords(language)
+        val rankWords = rankWords(language)
         val raw = ArrayList<Pair<String, String>>()
         phrases.letterCommands.forEach { (key, value) ->
-            if (key in FILE_WORDS && value.isNotBlank()) {
-                raw += VoiceCommandMatcher.normalize(value) to FILE_WORDS.getValue(key)
+            if (key in fileWords && value.isNotBlank()) {
+                raw += VoiceCommandMatcher.normalize(value) to fileWords.getValue(key)
             }
         }
         phrases.digitCommands.forEach { (key, value) ->
-            if (key in RANK_WORDS && value.isNotBlank()) {
-                raw += VoiceCommandMatcher.normalize(value) to RANK_WORDS.getValue(key)
+            if (key in rankWords && value.isNotBlank()) {
+                raw += VoiceCommandMatcher.normalize(value) to rankWords.getValue(key)
             }
         }
         return raw

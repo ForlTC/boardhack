@@ -14,6 +14,7 @@ import com.ugolki.assistant.games.core.PieceType
 import com.ugolki.assistant.games.core.RulesPresetOption
 import com.ugolki.assistant.games.core.SavedGameState
 import com.ugolki.assistant.games.core.UiMove
+import com.ugolki.assistant.i18n.AppLanguage
 import com.ugolki.assistant.voice.userSquareSpeech
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -31,6 +32,12 @@ object DraughtsLevels {
 
     const val DEFAULT_LEVEL = 3
     val LEVEL_NAMES = listOf("Новичок", "Просто", "Средне", "Сильно", "Максимум")
+
+    private val LEVEL_NAMES_EN = listOf("Beginner", "Easy", "Medium", "Strong", "Maximum")
+
+    /** Названия уровней на языке интерфейса. */
+    fun levelNames(language: com.ugolki.assistant.i18n.AppLanguage): List<String> =
+        if (language == com.ugolki.assistant.i18n.AppLanguage.EN) LEVEL_NAMES_EN else LEVEL_NAMES
 
     fun depthFor(level: Int): Int = DEPTH_BY_LEVEL[(level - 1).coerceIn(0, DEPTH_BY_LEVEL.lastIndex)]
 }
@@ -110,9 +117,16 @@ class DraughtsPlugin(
     private val enginePort = DraughtsEnginePort(api)
 
     override val id: GameId = GameId.DRAUGHTS
-    override val displayName: String = GameId.DRAUGHTS.displayName
+    override val displayName: String = GameId.DRAUGHTS.displayName()
     override val boardSize: Int = 8
     override val available: Boolean = true
+
+    /** Язык реплик и сообщений; задаётся из GameViewModel. */
+    private var language: AppLanguage = AppLanguage.RU
+
+    override fun configureLanguage(language: AppLanguage) {
+        this.language = language
+    }
 
     override fun startSession(config: GameStartConfig): GameSessionPort {
         val variant = config.rulesId.takeIf { it in DraughtsVariants.SUPPORTED_8X8 }
@@ -141,8 +155,16 @@ class DraughtsPlugin(
     }
 
     override fun parseErrorMessage(error: ParseError): String = when (error) {
-        ParseError.EMPTY -> "Введите ход, например c3 d4"
-        else -> "Не понял ход. Пример: c3 d4 или c3 e5 g7"
+        ParseError.EMPTY -> if (language == AppLanguage.EN) {
+            "Enter a move, for example c3 d4"
+        } else {
+            "Введите ход, например c3 d4"
+        }
+        else -> if (language == AppLanguage.EN) {
+            "Could not understand the move. Example: c3 d4 or c3 e5 g7"
+        } else {
+            "Не понял ход. Пример: c3 d4 или c3 e5 g7"
+        }
     }
 
     /**
@@ -150,8 +172,12 @@ class DraughtsPlugin(
      * дамка — со словом «дамка».
      */
     override fun moveSpeechText(move: UiMove, seat: Seat): String {
-        val prefix = if (move.pieceType == PieceType.DAMKA) "дамка " else ""
-        val route = move.path.map { userSquareSpeech(seat.toUser(it)) }
+        val prefix = if (move.pieceType == PieceType.DAMKA) {
+            if (language == AppLanguage.EN) "king " else "дамка "
+        } else {
+            ""
+        }
+        val route = move.path.map { userSquareSpeech(seat.toUser(it), language) }
         return prefix + route.joinToString(" — ")
     }
 
