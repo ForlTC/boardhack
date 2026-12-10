@@ -78,11 +78,12 @@ class StockfishService(
             val budget = timeBudgetMs.coerceAtLeast(100L)
             val depthCap = ChessLevels.depthCapFor(level)
             val goCmd = if (depthCap > 0) "go depth $depthCap movetime $budget" else "go movetime $budget"
-            writer!!.write("position ${positionCommand(chess)}")
-            writer!!.newLine()
-            writer!!.write(goCmd)
-            writer!!.newLine()
-            writer!!.flush()
+            val out = writer ?: throw IllegalStateException("Stockfish не запущен")
+            out.write("position ${positionCommand(chess)}")
+            out.newLine()
+            out.write(goCmd)
+            out.newLine()
+            out.flush()
             readBestMove()
         }
     }
@@ -147,7 +148,7 @@ class StockfishService(
     private fun applyLevelIfNeeded() {
         if (level == appliedLevel) return
         val skill = ChessLevels.skillFor(level)
-        writer!!.run {
+        (writer ?: throw IllegalStateException("Stockfish не запущен")).run {
             // Единственный механизм силы — Skill Level. Ослабление по Elo
             // выключено всегда, иначе оно перекрывает Skill.
             write("setoption name UCI_LimitStrength value false")

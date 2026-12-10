@@ -171,6 +171,7 @@ dependencies {
     implementation("com.github.bhlangonijr:chesslib:1.3.7")
 
     // Testing
+    testImplementation("org.json:json:20160810")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0")
 

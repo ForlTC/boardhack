@@ -46,6 +46,7 @@ import com.ugolki.assistant.games.core.GameStartConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 enum class Screen {
@@ -174,7 +175,7 @@ class MainActivity : ComponentActivity() {
         // Язык нужен до первого кадра: иначе экран «Загрузка партии…»
         // на секунду показывается на русском, даже если выбран английский.
         val startupLanguage = runBlocking(Dispatchers.IO) {
-            gameRepository.loadLanguage()
+            withTimeoutOrNull(500) { gameRepository.loadLanguage() }
         } ?: AppLanguage.fromSystemTag(Locale.getDefault().language)
 
         setContent {
