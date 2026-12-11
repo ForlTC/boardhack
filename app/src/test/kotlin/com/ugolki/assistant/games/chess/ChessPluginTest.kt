@@ -112,7 +112,7 @@ class ChessPluginTest {
     fun testMoveNotation() {
         val seat = Seat.WHITE
         val move = UiMove(12, 28)
-        assertEquals("e2 → e4", plugin.moveNotation(move, seat))
+        assertEquals("e2 - e4", plugin.moveNotation(move, seat))
     }
 
     @Test

@@ -74,6 +74,7 @@ import com.ugolki.assistant.game.Seat
 import com.ugolki.assistant.games.chess.ChessLevels
 import com.ugolki.assistant.games.core.GameId
 import com.ugolki.assistant.games.core.GameStartConfig
+import com.ugolki.assistant.games.core.PieceType
 import com.ugolki.assistant.games.core.toUserNotation
 import com.ugolki.assistant.voice.BlindInputState
 import com.ugolki.assistant.voice.BlindPhase
@@ -521,7 +522,18 @@ private fun BlindInputScreen(
     val header = when (bs.phase) {
         BlindPhase.FROM_COL, BlindPhase.FROM_ROW -> s.t("откуда", "from")
         BlindPhase.TO_COL, BlindPhase.TO_ROW -> s.t("куда", "to")
+        BlindPhase.PROMOTION -> s.t("превращение", "promotion")
         else -> ""
+    }
+    val isPromotion = bs.phase == BlindPhase.PROMOTION
+    val promotionKeys = bs.promotionOptions.reversed().map { type ->
+        when (type) {
+            PieceType.QUEEN -> s.t("Ферзь", "Queen")
+            PieceType.ROOK -> s.t("Ладья", "Rook")
+            PieceType.BISHOP -> s.t("Слон", "Bishop")
+            PieceType.KNIGHT -> s.t("Конь", "Knight")
+            else -> type.name
+        }
     }
     val canConfirm = bs.isActive && bs.currentDigit > 0
 
@@ -564,13 +576,13 @@ private fun BlindInputScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 BlindHalf(
-                    label = s.t("Буква", "Letter"),
+                    label = if (isPromotion) s.t("Фигура", "Piece") else s.t("Буква", "Letter"),
                     active = bs.sideActive(isLeft = true),
-                    isFileSide = true,
+                    isFileSide = !isPromotion,
                     selectedValue = bs.valueOnSide(isLeft = true) ?: 0,
                     savedValue = bs.valueOnSide(isLeft = true),
                     // Кнопки снизу вверх: последний элемент в списке — внизу.
-                    keys = BlindFileLetters.reversed(),
+                    keys = if (isPromotion) promotionKeys else BlindFileLetters.reversed(),
                     onSelect = onSelect,
                     onConfirm = onConfirm,
                     onLongClick = onCancel,
@@ -625,16 +637,27 @@ private fun BlindInputScreen(
             }
 
             Text(
-                text = s.t(
-                    "Нажимайте кнопки на активной половине — можно менять " +
-                        "выбор. Тап по подтверждённой половине (или «Подтвердить») " +
-                        "закрепляет выбор. Долгое нажатие: слева — отмена, " +
-                        "справа — повторить ход движка.",
-                    "Press the buttons on the active half; the choice can be " +
-                        "changed. A tap on the confirmed half (or «Confirm») " +
-                        "locks it in. Long press: left cancels, right repeats " +
-                        "the engine move.",
-                ),
+                text = if (isPromotion) {
+                    s.t(
+                        "Нажимайте фигуры слева — можно менять выбор. Тап по " +
+                            "правой половине (или «Подтвердить») применяет " +
+                            "превращение. Долгое нажатие слева отменяет ввод.",
+                        "Press the pieces on the left; the choice can be " +
+                            "changed. A tap on the right half (or “Confirm”) " +
+                            "applies the promotion. Long press on the left cancels input.",
+                    )
+                } else {
+                    s.t(
+                        "Нажимайте кнопки на активной половине — можно менять " +
+                            "выбор. Тап по подтверждённой половине (или «Подтвердить») " +
+                            "закрепляет выбор. Долгое нажатие: слева — отмена, " +
+                            "справа — повторить ход движка.",
+                        "Press the buttons on the active half; the choice can be " +
+                            "changed. A tap on the confirmed half (or «Confirm») " +
+                            "locks it in. Long press: left cancels, right repeats " +
+                            "the engine move.",
+                    )
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp),

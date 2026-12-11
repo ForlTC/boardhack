@@ -117,6 +117,22 @@ class ChessSessionTest {
     }
 
     @Test
+    fun testPromotionOptionsAndUserResolve() {
+        val session = ChessSession(seat = Seat.WHITE, startFen = "8/P7/8/8/8/8/k6K/8 w - - 0 1")
+
+        assertEquals(
+            listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT),
+            session.promotionOptions(48, 56),
+        )
+        assertTrue(session.promotionOptions(48, 40).isEmpty())
+
+        val applied = session.resolveUserMove(48, 56, PieceType.KNIGHT) // a7-a8=конь
+        assertTrue(applied is SessionApplyResult.Applied)
+        assertEquals(PieceType.KNIGHT, (applied as SessionApplyResult.Applied).move.promotion)
+        assertEquals(PieceType.KNIGHT, session.cells[56]?.type)
+    }
+
+    @Test
     fun testCastlingMovesAreLegal() {
         val session = ChessSession(
             seat = Seat.WHITE,

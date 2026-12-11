@@ -90,7 +90,7 @@ class ChessPlugin(
     }
 
     override fun moveNotation(move: UiMove, seat: Seat): String =
-        "${seat.userSquareName(move.from)} → ${seat.userSquareName(move.to)}"
+        "${seat.userSquareName(move.from)} - ${seat.userSquareName(move.to)}"
 
     /**
      * Озвучка хода: «конь би один — фэ три»; рокировка — «рокировка

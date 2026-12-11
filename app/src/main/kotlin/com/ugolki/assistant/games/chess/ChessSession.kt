@@ -162,6 +162,37 @@ class ChessSession(
         return apply(UiMove(seat.toEngine(fromUser), seat.toEngine(toUser)))
     }
 
+    override fun promotionOptions(fromUser: Int, toUser: Int): List<PieceType> {
+        if (fromUser !in 0 until 64 || toUser !in 0 until 64) return emptyList()
+        val from = squareOf(seat.toEngine(fromUser))
+        val to = squareOf(seat.toEngine(toUser))
+        val found = board.legalMoves()
+            .filter { it.from == from && it.to == to && it.promotion != Piece.NONE }
+            .mapNotNull { it.promotion.toPromotionType() }
+            .toSet()
+        if (found.isEmpty()) return emptyList()
+        return listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT)
+            .filter { it in found }
+    }
+
+    override fun resolveUserMove(
+        fromUser: Int,
+        toUser: Int,
+        promotion: PieceType?,
+    ): SessionApplyResult {
+        if (fromUser !in 0 until 64 || toUser !in 0 until 64) return SessionApplyResult.Illegal
+        val fromEngine = seat.toEngine(fromUser)
+        val toEngine = seat.toEngine(toUser)
+        return apply(
+            UiMove(
+                from = fromEngine,
+                to = toEngine,
+                path = listOf(fromEngine, toEngine),
+                promotion = promotion,
+            ),
+        )
+    }
+
     override fun undo(): Boolean {
         val undone = board.undoMove() ?: return false
         if (history.isNotEmpty()) history.removeAt(history.lastIndex)

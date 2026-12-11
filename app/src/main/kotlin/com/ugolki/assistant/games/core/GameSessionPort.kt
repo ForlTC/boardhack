@@ -59,6 +59,19 @@ interface GameSessionPort {
     fun resolveUserMove(fromUser: Int, toUser: Int): SessionApplyResult
 
     /**
+     * Фигуры превращения, доступные для хода клетками пользователя;
+     * пустой список — обычный ход. Нужно слепому вводу в шахматах.
+     */
+    fun promotionOptions(fromUser: Int, toUser: Int): List<PieceType> = emptyList()
+
+    /** Ход клетками пользователя с явной фигурой превращения (шахматы). */
+    fun resolveUserMove(
+        fromUser: Int,
+        toUser: Int,
+        promotion: PieceType?,
+    ): SessionApplyResult = resolveUserMove(fromUser, toUser)
+
+    /**
      * Маршрут из 2+ пользовательских клеток. Уголки и шахматы используют
      * только первые две клетки; шашки применяют всю цепочку взятий.
      */

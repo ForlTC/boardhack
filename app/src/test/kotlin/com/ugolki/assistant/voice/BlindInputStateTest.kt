@@ -1,5 +1,6 @@
 package com.ugolki.assistant.voice
 
+import com.ugolki.assistant.games.core.PieceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -94,6 +95,38 @@ class BlindInputStateTest {
         assertEquals(BlindPhase.COMMITTED, done.phase)
         assertEquals(done, done.select(2))
         assertEquals(done, done.confirmDigit())
+    }
+
+    @Test
+    fun testPromotionChoiceAndDefaults() {
+        val options = listOf(
+            PieceType.QUEEN,
+            PieceType.ROOK,
+            PieceType.BISHOP,
+            PieceType.KNIGHT,
+        )
+        val committed = collectMove().confirmDigit()
+        assertEquals(BlindPhase.COMMITTED, committed.phase)
+
+        val byDefault = committed.enterPromotion(options)
+        assertEquals(BlindPhase.PROMOTION, byDefault.phase)
+        assertEquals(PieceType.QUEEN, byDefault.selectedPromotion)
+        assertEquals(1, byDefault.currentDigit)
+        assertTrue(byDefault.sideActive(isLeft = true))
+        assertTrue(byDefault.sideActive(isLeft = false).not())
+        assertEquals(4, byDefault.valueOnSide(isLeft = false))
+        assertEquals(
+            PieceType.QUEEN,
+            byDefault.confirmDigit().selectedPromotion,
+        )
+
+        val chosen = byDefault.select(4)
+        assertEquals(PieceType.KNIGHT, chosen.selectedPromotion)
+        assertEquals(4, chosen.currentDigit)
+        val done = chosen.confirmDigit()
+        assertEquals(BlindPhase.COMMITTED, done.phase)
+        assertEquals(PieceType.KNIGHT, done.selectedPromotion)
+        assertEquals(Pair(26, 25), done.committedMove)
     }
 
     @Test

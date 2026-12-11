@@ -1,5 +1,7 @@
 package com.ugolki.assistant.voice
 
+import com.ugolki.assistant.games.core.PieceType
+
 /**
  * Состояние «слепого» ввода: экран разделён на две половины, каждая — на
  * восемь кнопок (слева буквы a–h, справа цифры 1–8, снизу вверх).
@@ -24,7 +26,7 @@ object BlindInputConfig {
 }
 
 enum class BlindPhase {
-    FROM_COL, FROM_ROW, TO_COL, TO_ROW, COMMITTED, ERROR
+    FROM_COL, FROM_ROW, TO_COL, TO_ROW, PROMOTION, COMMITTED, ERROR
 }
 
 /**
@@ -37,6 +39,8 @@ data class BlindInputState(
     val fromRow: Int? = null,
     val toCol: Int? = null,
     val toRow: Int? = null,
+    val promotionOptions: List<PieceType> = emptyList(),
+    val selectedPromotion: PieceType? = null,
     val currentDigit: Int = 0,
     val error: String? = null,
     /** Сколько групп закрыто всего — по приращению ViewModel включает вибро. */
@@ -67,7 +71,7 @@ data class BlindInputState(
     /** На какой стороне ожидается ввод в текущей фазе. */
     val expectsLeft: Boolean
         get() = when (phase) {
-            BlindPhase.FROM_COL, BlindPhase.TO_COL -> true
+            BlindPhase.FROM_COL, BlindPhase.TO_COL, BlindPhase.PROMOTION -> true
             BlindPhase.FROM_ROW, BlindPhase.TO_ROW -> false
             else -> false
         }
@@ -85,12 +89,15 @@ data class BlindInputState(
             if (isLeft) currentDigit.takeIf { it > 0 } else fromRow
         BlindPhase.TO_ROW ->
             if (isLeft) toCol else currentDigit.takeIf { it > 0 }
+        BlindPhase.PROMOTION ->
+            if (isLeft) currentDigit.takeIf { it > 0 } else toRow
         else -> null
     }
 
     /** Половина ждёт ввода: на ней кнопки букв или цифр. */
     fun sideActive(isLeft: Boolean): Boolean = isActive &&
-        ((phase == BlindPhase.FROM_COL || phase == BlindPhase.TO_COL) == isLeft)
+        ((phase == BlindPhase.FROM_COL || phase == BlindPhase.TO_COL ||
+            phase == BlindPhase.PROMOTION) == isLeft)
 
     /**
      * Нажатие кнопки на активной половине: выбирает букву или цифру.
@@ -98,8 +105,28 @@ data class BlindInputState(
      */
     fun select(value: Int): BlindInputState {
         if (!isActive) return this
+        if (phase == BlindPhase.PROMOTION) {
+            val option = promotionOptions.getOrNull(value - 1) ?: return this
+            return copy(selectedPromotion = option, currentDigit = value, error = null)
+        }
         if (value !in 1..BlindInputConfig.MAX_DIGIT) return this
         return setDigit(value)
+    }
+
+    /**
+     * Перейти к выбору фигуры превращения для уже собранного хода.
+     * По умолчанию выбран ферзь, если он есть среди вариантов.
+     */
+    fun enterPromotion(options: List<PieceType>): BlindInputState {
+        if (options.isEmpty()) return this
+        val selected = if (PieceType.QUEEN in options) PieceType.QUEEN else options.first()
+        return copy(
+            phase = BlindPhase.PROMOTION,
+            promotionOptions = options,
+            selectedPromotion = selected,
+            currentDigit = options.indexOf(selected) + 1,
+            error = null,
+        )
     }
 
     /**
@@ -121,6 +148,7 @@ data class BlindInputState(
         BlindPhase.FROM_ROW -> copy(fromRow = currentDigit, currentDigit = 0, digitsSaved = digitsSaved + 1)
         BlindPhase.TO_COL -> copy(toCol = currentDigit, currentDigit = 0, digitsSaved = digitsSaved + 1)
         BlindPhase.TO_ROW -> copy(toRow = currentDigit, currentDigit = 0, digitsSaved = digitsSaved + 1)
+        BlindPhase.PROMOTION -> copy(digitsSaved = digitsSaved + 1)
         else -> this
     }
 
@@ -137,6 +165,7 @@ data class BlindInputState(
         } else {
             copy(phase = BlindPhase.ERROR, error = incompleteMoveError())
         }
+        BlindPhase.PROMOTION -> copy(phase = BlindPhase.COMMITTED, error = null)
         else -> this
     }
 
@@ -152,6 +181,9 @@ data class BlindInputState(
         BlindPhase.FROM_ROW -> copy(fromRow = value, currentDigit = value, error = null)
         BlindPhase.TO_COL -> copy(toCol = value, currentDigit = value, error = null)
         BlindPhase.TO_ROW -> copy(toRow = value, currentDigit = value, error = null)
+        BlindPhase.PROMOTION -> promotionOptions.getOrNull(value - 1)?.let { option ->
+            copy(selectedPromotion = option, currentDigit = value, error = null)
+        } ?: this
         else -> this
     }
 }

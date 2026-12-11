@@ -19,6 +19,6 @@ data class UiMove(
     constructor(from: Int, to: Int) : this(from, to, listOf(from, to))
 }
 
-/** Ход в нотации пользователя: `b2 → b4`. */
+/** Ход в нотации пользователя: `b2 - b4`. */
 fun UiMove.toUserNotation(seat: Seat): String =
-    "${seat.userSquareName(from)} → ${seat.userSquareName(to)}"
+    "${seat.userSquareName(from)} - ${seat.userSquareName(to)}"

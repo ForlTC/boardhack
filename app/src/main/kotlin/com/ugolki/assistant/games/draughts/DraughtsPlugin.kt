@@ -182,7 +182,7 @@ class DraughtsPlugin(
     }
 
     override fun moveNotation(move: UiMove, seat: Seat): String =
-        move.path.joinToString(" → ") { seat.userSquareName(it) }
+        move.path.joinToString(" - ") { seat.userSquareName(it) }
 
     /** У шашек нет целевых зон уголков. */
     override fun legalTargetCells(session: GameSessionPort, side: Int): Set<Int> = emptySet()

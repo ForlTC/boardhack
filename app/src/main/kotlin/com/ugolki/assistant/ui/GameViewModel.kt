@@ -23,6 +23,7 @@ import com.ugolki.assistant.games.core.GamePlugin
 import com.ugolki.assistant.games.core.GameSessionPort
 import com.ugolki.assistant.games.core.GameStartConfig
 import com.ugolki.assistant.games.core.MoveInput
+import com.ugolki.assistant.games.core.PieceType
 import com.ugolki.assistant.games.core.SessionApplyResult
 import com.ugolki.assistant.games.core.UiMove
 import com.ugolki.assistant.games.core.VoiceMoveResolution
@@ -1417,7 +1418,24 @@ class GameViewModel(
             speakNow(_state.value.phrases.askTo)
         }
         when (updated.phase) {
-            BlindPhase.COMMITTED -> applyBlindMove(updated.committedMove!!)
+            BlindPhase.COMMITTED -> {
+                val pending = updated.committedMove!!
+                if (before.phase == BlindPhase.TO_ROW) {
+                    val options = session.promotionOptions(pending.first, pending.second)
+                    if (options.isNotEmpty()) {
+                        val promotionState = updated.enterPromotion(options)
+                        _state.update {
+                            it.copy(blindState = promotionState, message = null)
+                        }
+                        speechSynthesizer?.vibrateShort()
+                        speakNow(promotionPromptText(promotionState))
+                    } else {
+                        applyBlindMove(pending)
+                    }
+                } else {
+                    applyBlindMove(pending, updated.selectedPromotion)
+                }
+            }
             else -> Unit
         }
         return true
@@ -1451,11 +1469,11 @@ class GameViewModel(
         cancelLastOpponentMove(speakIfNothing = true)
     }
 
-    private fun applyBlindMove(move: Pair<Int, Int>) {
-        when (session.resolveUserMove(move.first, move.second)) {
+    private fun applyBlindMove(move: Pair<Int, Int>, promotion: PieceType? = null) {
+        when (val result = session.resolveUserMove(move.first, move.second, promotion)) {
             is SessionApplyResult.Applied -> {
                 speechSynthesizer?.vibrateShort()
-                val text = moveSpeech(move)
+                val text = moveSpeech(move, result.move)
                 _state.update {
                     it.copy(
                         blindState = newBlindState(),
@@ -1485,10 +1503,39 @@ class GameViewModel(
             .replace(SpeechPhrases.MOVE_TOKEN_EN, move)
 
     /** Ход в пользовательских клетках → фраза «би три — би четыре». */
-    private fun moveSpeech(move: Pair<Int, Int>): String {
+    private fun moveSpeech(move: Pair<Int, Int>, applied: UiMove? = null): String {
         val seat = _state.value.seat
-        val engineMove = UiMove(seat.toEngine(move.first), seat.toEngine(move.second))
+        val engineMove = applied ?: UiMove(seat.toEngine(move.first), seat.toEngine(move.second))
         return plugin.moveSpeechText(engineMove, seat)
+    }
+
+    private fun promotionPieceName(type: PieceType): String =
+        if (_state.value.language == AppLanguage.EN) {
+            when (type) {
+                PieceType.QUEEN -> "queen"
+                PieceType.ROOK -> "rook"
+                PieceType.BISHOP -> "bishop"
+                PieceType.KNIGHT -> "knight"
+                else -> type.name.lowercase()
+            }
+        } else {
+            when (type) {
+                PieceType.QUEEN -> "ферзь"
+                PieceType.ROOK -> "ладья"
+                PieceType.BISHOP -> "слон"
+                PieceType.KNIGHT -> "конь"
+                else -> type.name.lowercase()
+            }
+        }
+
+    private fun promotionPromptText(state: BlindInputState): String {
+        val names = state.promotionOptions.joinToString(", ") { promotionPieceName(it) }
+        val selected = state.selectedPromotion?.let { promotionPieceName(it) }.orEmpty()
+        return if (_state.value.language == AppLanguage.EN) {
+            "Promotion. Choose a piece: $names. Default: $selected."
+        } else {
+            "Превращение. Выберите фигуру: $names. По умолчанию: $selected."
+        }
     }
 
     private fun newBlindState(): BlindInputState =
@@ -1500,6 +1547,9 @@ class GameViewModel(
         return when (state.phase) {
             BlindPhase.FROM_COL, BlindPhase.TO_COL -> SquareFileNames[digit - 1]
             BlindPhase.FROM_ROW, BlindPhase.TO_ROW -> SquareRankNames[digit - 1]
+            BlindPhase.PROMOTION ->
+                (state.selectedPromotion ?: state.promotionOptions.getOrNull(digit - 1))
+                    ?.let { promotionPieceName(it) }
             else -> null
         }
     }

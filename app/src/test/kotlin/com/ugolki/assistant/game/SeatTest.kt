@@ -49,8 +49,8 @@ class SeatTest {
 
     @Test
     fun testMoveNotationUsesUserFrame() {
-        assertEquals("a1 → a2", Move(0, 8).toUserNotation(Seat.WHITE))
-        assertEquals("h8 → h7", Move(0, 8).toUserNotation(Seat.BLACK))
+        assertEquals("a1 - a2", Move(0, 8).toUserNotation(Seat.WHITE))
+        assertEquals("h8 - h7", Move(0, 8).toUserNotation(Seat.BLACK))
     }
 
     @Test

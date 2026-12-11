@@ -100,10 +100,10 @@ fun HelpScreen(onBack: () -> Unit) {
         HelpSection(s.t("Голосовой ввод", "Voice input")) {
             HelpBullet(
                 s.t(
-                    "Нажмите микрофон и назовите ход соперника: «бэ два на бэ четыре» " +
-                        "или «шесть один шесть два».",
-                    "Tap the microphone and say the opponent's move: «b two to b " +
-                        "four» or «six one six two».",
+                    "Нажмите микрофон и назовите ход соперника: «б2 - б4» " +
+                        "или «61 62».",
+                    "Tap the microphone and say the opponent's move: «b2 - b4» " +
+                        "or «61 62».",
                 ),
             )
             HelpBullet(
@@ -180,6 +180,16 @@ fun HelpScreen(onBack: () -> Unit) {
                         "по левой половине. После этого ход делается сразу.",
                     "For «to» repeat: letter on the left, digit on the right, " +
                         "then tap the left half again. The move is played right away.",
+                ),
+            )
+            HelpBullet(
+                s.t(
+                    "В шахматах при превращении пешки после клетки «куда» появятся " +
+                        "четыре кнопки фигур: выберите ферзя, ладью, слона или коня " +
+                        "и подтвердите. Без выбора применится ферзь.",
+                    "In chess, a pawn promotion shows four piece buttons after " +
+                        "the «to» square: choose queen, rook, bishop or knight " +
+                        "and confirm. With no choice, the queen is used.",
                 ),
             )
             HelpBullet(
